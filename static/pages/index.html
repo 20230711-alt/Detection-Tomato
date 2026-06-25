@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nhận diện bệnh lá cà chua — TomatoAI</title>
+  <link rel="stylesheet" href="/static/css/shared.css">
+  <style>
+    /* ── Main container ── */
+    .container { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+
+    /* ── Upload / Camera ── */
+    .upload-tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+    .tab-btn { flex: 1; padding: 0.6rem; border-radius: 8px; border: 1px solid var(--slate-700); background: var(--slate-900); color: var(--slate-400); cursor: pointer; font-size: 0.9rem; transition: all 0.2s; font-family: inherit; }
+    .tab-btn.active { background: var(--green-600); border-color: var(--green-600); color: white; }
+
+    /* Model selector */
+    .model-selector {
+        display: flex;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+        padding: 0.25rem;
+        background: var(--slate-900);
+        border-radius: 10px;
+    }
+    .model-btn {
+        flex: 1;
+        padding: 0.6rem;
+        border-radius: 8px;
+        border: none;
+        background: transparent;
+        color: var(--slate-400);
+        cursor: pointer;
+        font-size: 0.85rem;
+        font-weight: 600;
+        transition: all 0.2s;
+        font-family: inherit;
+    }
+    .model-btn.active {
+        background: var(--green-600);
+        color: white;
+        box-shadow: 0 2px 8px rgba(22,163,74,0.3);
+    }
+    .model-btn:hover:not(.active) {
+        background: var(--slate-800);
+        color: var(--slate-200);
+    }
+    .model-badge {
+        font-size: 0.7rem;
+        margin-left: 0.3rem;
+        opacity: 0.8;
+    }
+    .source-badge {
+        display: inline-block;
+        padding: 0.15rem 0.5rem;
+        border-radius: 4px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        margin-left: 0.5rem;
+    }
+    .source-yolo {
+        background: #1e3a8a;
+        color: #93c5fd;
+    }
+    .source-cnn {
+        background: #065f46;
+        color: #6ee7b7;
+    }
+
+    .upload-area { border: 2px dashed var(--slate-700); border-radius: 12px; padding: 2rem; text-align: center; cursor: pointer; transition: all 0.2s; }
+    .upload-area:hover { border-color: var(--green-500); background: #0f2d1a; }
+    .upload-area input { display: none; }
+    .upload-area .icon { font-size: 3rem; margin-bottom: 0.5rem; display: block; }
+    .upload-area p { color: var(--slate-500); font-size: 0.9rem; }
+    .upload-area p span { color: var(--green-500); font-weight: 600; }
+
+    #camera-video { width: 100%; border-radius: 8px; display: none; }
+    .camera-placeholder { border: 2px dashed var(--slate-700); border-radius: 12px; padding: 2rem; text-align: center; color: var(--slate-500); }
+    .camera-btns { display: flex; gap: 0.5rem; margin-top: 1rem; }
+    .btn-cam { flex: 1; padding: 0.7rem; border-radius: 8px; border: none; color: white; cursor: pointer; font-size: 0.85rem; font-weight: 600; font-family: inherit; }
+    .btn-cam.open    { background: var(--blue-700); }
+    .btn-cam.capture { background: var(--green-600); display: none; }
+    .btn-cam.stop    { background: var(--red-600);   display: none; }
+
+    #preview-img { width: 100%; border-radius: 8px; margin-top: 1rem; display: none; max-height: 260px; object-fit: contain; }
+    .btn-predict { width: 100%; margin-top: 1rem; padding: 0.85rem; background: var(--green-600); color: white; border: none; border-radius: 10px; font-size: 1rem; font-weight: 600; cursor: pointer; display: none; transition: background 0.2s; font-family: inherit; }
+    .btn-predict:hover    { background: var(--green-700); }
+    .btn-predict:disabled { background: var(--slate-700); cursor: not-allowed; }
+
+    /* ── Result ── */
+    #result-img { width: 100%; border-radius: 8px; display: none; max-height: 280px; object-fit: contain; }
+    .summary-bar { display: flex; gap: 1rem; margin: 1rem 0; }
+    .summary-item { flex: 1; background: var(--slate-900); border-radius: 10px; padding: 0.75rem; text-align: center; border: 1px solid var(--slate-700); }
+    .summary-item .num   { font-size: 1.5rem; font-weight: 700; color: var(--green-500); }
+    .summary-item .label { font-size: 0.75rem; color: var(--slate-500); margin-top: 2px; }
+
+    .det-card { border-radius: 10px; padding: 1rem; margin-bottom: 0.75rem; border-left: 4px solid; background: var(--slate-900); display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+    .det-card .name    { font-weight: 700; }
+    .det-card .name-vi { font-size: 0.8rem; color: var(--slate-400); margin-top: 2px; }
+    .det-card .advice  { font-size: 0.85rem; color: var(--slate-300); margin-top: 0.5rem; line-height: 1.5; }
+    .det-badge { white-space: nowrap; padding: 0.3rem 0.75rem; border-radius: 20px; font-size: 0.85rem; font-weight: 700; color: white; }
+
+    .btn-pdf-group {
+        display: flex;
+        gap: 1rem;
+        margin-top: 0.75rem;
+    }
+    .btn-pdf {
+        flex: 1;
+        padding: 0.7rem;
+        background: var(--blue-700);
+        color: white;
+        border: none;
+        border-radius: 8px;
+        font-size: 0.9rem;
+        cursor: pointer;
+        display: none;
+        font-family: inherit;
+        transition: background 0.2s;
+    }
+    .btn-pdf:hover { background: #1e40af; }
+    .btn-pdf-cnn {
+        background: #059669;
+    }
+    .btn-pdf-cnn:hover { background: #047857; }
+
+    /* Toast animation */
+    @keyframes slideUpFade {
+        from { opacity: 0; transform: translateX(-50%) translateY(20px); }
+        to { opacity: 1; transform: translateX(-50%) translateY(0); }
+    }
+    @keyframes fadeOut {
+        to { opacity: 0; visibility: hidden; }
+    }
+
+    /* ── Shop section ── */
+    .shop-section { max-width: 1100px; margin: 0 auto 3rem; padding: 0 1rem; }
+    .shop-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .shop-header h2 { font-size: 1.2rem; font-weight: 700; }
+    .shop-header p  { font-size: 0.85rem; color: var(--slate-500); margin-top: 0.3rem; }
+    .btn-view-all { padding: 0.5rem 1rem; background: var(--green-600); color: white; border-radius: 8px; text-decoration: none; font-size: 0.85rem; font-weight: 600; }
+    .btn-view-all:hover { background: var(--green-700); }
+
+    .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1.2rem; }
+    .loading-products { text-align: center; padding: 2rem; color: var(--slate-500); grid-column: 1/-1; }
+
+    .p-card { background: var(--slate-800); border-radius: 12px; overflow: hidden; border: 1px solid var(--slate-700); transition: transform 0.2s, border-color 0.2s; cursor: pointer; }
+    .p-card:hover { transform: translateY(-3px); border-color: var(--green-500); }
+    .p-card-img { width: 100%; height: 160px; background: var(--slate-900); display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+    .p-card-img img { width: 100%; height: 100%; object-fit: contain; padding: 0.5rem; }
+    .p-card-img .no-img { font-size: 4rem; }
+    .p-card-badge { position: absolute; top: 8px; left: 8px; background: var(--red-600); color: white; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 20px; font-weight: 600; }
+    .p-card-body   { padding: 1rem; }
+    .p-card-origin { font-size: 0.75rem; color: var(--slate-500); margin-bottom: 0.4rem; }
+    .p-card-name   { font-weight: 700; font-size: 0.95rem; margin-bottom: 0.4rem; line-height: 1.4; height: 2.7em; overflow: hidden; }
+    .p-card-desc   { font-size: 0.8rem; color: var(--slate-500); margin-bottom: 0.75rem; line-height: 1.5; height: 2.4em; overflow: hidden; }
+    .p-card-price  { font-size: 1.1rem; font-weight: 700; color: var(--green-500); margin-bottom: 0.2rem; }
+    .p-card-unit   { font-size: 0.75rem; color: var(--slate-500); margin-bottom: 0.75rem; }
+    .p-card-tags   { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.75rem; }
+    .p-card-tag    { padding: 0.15rem 0.5rem; background: #052e16; color: #86efac; border-radius: 20px; font-size: 0.7rem; }
+    .btn-buy { width: 100%; padding: 0.65rem; background: var(--green-600); color: white; border: none; border-radius: 8px; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: background 0.2s; font-family: inherit; }
+    .btn-buy:hover    { background: var(--green-700); }
+    .btn-buy:disabled { background: var(--slate-700); cursor: not-allowed; }
+
+    /* ── Floating chatbot ── */
+    .chat-fab { position: fixed; bottom: 2rem; right: 2rem; z-index: 200; width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg, var(--green-600), var(--green-700)); color: white; font-size: 1.6rem; border: none; cursor: pointer; box-shadow: 0 4px 20px rgba(22,163,74,0.5); display: flex; align-items: center; justify-content: center; transition: transform 0.2s; }
+    .chat-fab:hover { transform: scale(1.1); }
+
+    .chat-popup { position: fixed; bottom: 5.5rem; right: 2rem; z-index: 200; width: 360px; background: var(--slate-800); border-radius: 16px; border: 1px solid var(--slate-700); box-shadow: 0 12px 40px rgba(0,0,0,0.5); display: none; flex-direction: column; }
+    .chat-popup.open { display: flex; animation: popupIn 0.22s ease; }
+    @keyframes popupIn { from { opacity:0; transform: scale(0.88) translateY(12px); } to { opacity:1; transform: scale(1) translateY(0); } }
+
+    .chat-popup-header { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.2rem; background: linear-gradient(135deg, var(--green-800), var(--green-700)); border-radius: 16px 16px 0 0; }
+    .chat-popup-header .title { font-weight: 700; font-size: 0.95rem; color: white; }
+    .chat-popup-header small  { font-size: 0.75rem; color: #bbf7d0; display: block; margin-top: 2px; }
+    .btn-close-chat { background: none; border: none; color: white; font-size: 1.2rem; cursor: pointer; }
+
+    .chat-box { height: 300px; padding: 1rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; background: var(--slate-900); }
+    .chat-msg { display: flex; gap: 0.5rem; align-items: flex-end; }
+    .chat-msg.user { flex-direction: row-reverse; }
+    .chat-msg .bubble { max-width: 78%; padding: 0.55rem 0.9rem; border-radius: 12px; font-size: 0.88rem; line-height: 1.5; word-break: break-word; }
+    .chat-msg.user .bubble { background: var(--green-600); color: white; border-radius: 12px 12px 0 12px; }
+    .chat-msg.bot  .bubble { background: var(--slate-800); color: var(--slate-200); border-radius: 12px 12px 12px 0; border: 1px solid var(--slate-700); }
+    .chat-avatar { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; flex-shrink: 0; background: var(--slate-700); }
+
+    .chat-popup-footer { padding: 0.75rem 1rem; border-top: 1px solid var(--slate-700); }
+    .typing { color: var(--slate-500); font-size: 0.78rem; padding: 0.2rem 0; display: none; }
+    .chat-input-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+    .chat-input { flex: 1; padding: 0.6rem 0.9rem; background: var(--slate-900); border: 1px solid var(--slate-700); border-radius: 10px; color: var(--slate-200); font-size: 0.88rem; outline: none; font-family: inherit; }
+    .chat-input:focus { border-color: var(--green-500); }
+    .btn-send { padding: 0.6rem 1rem; background: var(--green-600); color: white; border: none; border-radius: 10px; cursor: pointer; font-size: 1rem; }
+
+    /* ── Modal chi tiết sản phẩm (trang chủ) ── */
+    #product-modal { z-index: 400; }
+    #product-modal .modal-content { max-width: 640px; }
+    .modal-img    { width:100%; max-height:260px; object-fit:contain; border-radius:10px; background:var(--slate-900); padding:1rem; }
+    .modal-no-img { width:100%; height:200px; background:var(--slate-900); border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:5rem; }
+    .qty-row  { display:flex; align-items:center; gap:0.75rem; margin:1rem 0; }
+    .btn-qty  { width:34px; height:34px; border:1px solid var(--slate-700); background:var(--slate-900); color:white; border-radius:6px; cursor:pointer; font-size:1.1rem; display:flex; align-items:center; justify-content:center; }
+    .btn-qty:hover { border-color:var(--green-500); }
+    .qty-num  { font-size:1.1rem; font-weight:700; min-width:30px; text-align:center; }
+    .btn-add-modal { width:100%; padding:0.85rem; background:var(--green-600); color:white; border:none; border-radius:10px; font-size:1rem; font-weight:700; cursor:pointer; margin-top:0.5rem; font-family:inherit; }
+    .btn-add-modal:hover { background:var(--green-700); }
+    .btn-add-modal:disabled { background:var(--slate-700); cursor:not-allowed; }
+    .modal-divider { border:none; border-top:1px solid var(--slate-700); margin:1.25rem 0; }
+    .modal-section-title { font-size:0.95rem; color:var(--slate-400); margin-bottom:0.75rem; }
+    .modal-desc { font-size:0.9rem; color:var(--slate-300); line-height:1.7; }
+    .modal-tags { display:flex; flex-wrap:wrap; gap:0.5rem; }
+    .modal-tag  { padding:0.3rem 0.8rem; background:#052e16; color:#86efac; border-radius:20px; font-size:0.85rem; }
+    .modal-grid { display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; }
+    @media (max-width: 500px) { .modal-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 700px) {
+      .container { grid-template-columns: 1fr; }
+      .chat-popup { width: calc(100vw - 2rem); right: 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Login overlay (cho khách chưa đăng nhập) -->
+<div class="login-overlay" id="login-overlay">
+  <div class="login-box">
+    <div class="icon">🔐</div>
+    <h3>Yêu cầu đăng nhập</h3>
+    <p>Bạn cần đăng nhập để sử dụng tính năng này</p>
+    <a href="/login">Đăng nhập ngay</a>
+  </div>
+</div>
+
+<header>
+  <div class="header-left">
+    <img src="/static/images/logo.png" alt="TomatoAI Logo" class="logo-img">
+    <div class="header-title">
+      <h1>Hệ thống nhận diện bệnh trên cây trồng</h1>
+    </div>
+  </div>
+  <div class="nav-center">
+    <a href="/home">🏠 Trang chủ</a>
+    <div class="dropdown">
+      <span class="dropdown-toggle">🧴 Thuốc ▾</span>
+      <div class="dropdown-menu">
+        <a href="/shop">🛒 Tất cả sản phẩm</a>
+        <a href="/shop?disease=Early Blight">🍃 Thuốc trị đốm sớm</a>
+        <a href="/shop?disease=Late Blight">🍃 Thuốc trị mốc sương</a>
+        <a href="/shop?disease=Leaf Mold">🍃 Thuốc trị mốc lá</a>
+        <a href="/shop?disease=Septoria">🍃 Thuốc trị Septoria</a>
+        <a href="/shop?disease=Spider Mites">🍃 Thuốc trị nhện đỏ</a>
+        <a href="/shop?disease=Mosaic Virus">🍃 Thuốc trị virus khảm</a>
+        <a href="/shop?disease=Leaf Miner">🍃 Thuốc trị sâu vẽ bùa</a>
+        <a href="/orders-page">📦 Đơn hàng của tôi</a>
+      </div>
+    </div>
+  </div>
+  <div class="nav">
+    <a href="/cart" class="nav-cart-btn">🛒 Giỏ hàng<span class="nav-cart-badge" id="nav-cart-badge"></span></a>
+    <a href="/history-page">📋 Lịch sử</a>
+    <a href="/admin-page" id="nav-admin" style="display:none">⚙️ Quản trị</a>
+    <span>👤 <span id="nav-username"></span></span>
+    <button class="btn-logout" onclick="logout()">Đăng xuất</button>
+  </div>
+</header>
+
+<!-- ── Khu vực chính ── -->
+<div class="container">
+
+  <!-- Cột trái: Upload / Camera -->
+  <div class="card">
+    <h2>📁 Tải ảnh lên</h2>
+
+    <!-- Model Selector -->
+    <div class="model-selector">
+      <button class="model-btn active" id="btn-yolo" onclick="setModel('yolo')">
+        🎯 YOLO Detection <span class="model-badge">(Bounding Box)</span>
+      </button>
+      <button class="model-btn" id="btn-cnn" onclick="setModel('cnn')">
+        🧠 CNN Classification <span class="model-badge">(Phân loại)</span>
+      </button>
+    </div>
+
+    <div class="upload-tabs">
+      <button class="tab-btn active" onclick="switchInputTab('upload')">📁 Tải ảnh</button>
+      <button class="tab-btn" onclick="switchInputTab('camera')">📷 Camera</button>
+    </div>
+
+    <!-- Tab upload -->
+    <div id="tab-upload">
+      <div class="upload-area" id="upload-area">
+        <input type="file" id="file-input" accept="image/*">
+        <span class="icon">🖼️</span>
+        <p>Kéo thả ảnh vào đây hoặc <span>nhấn để chọn</span></p>
+        <p style="margin-top:0.5rem;font-size:0.8rem;">Hỗ trợ JPG, PNG, WEBP</p>
+      </div>
+    </div>
+
+    <!-- Tab camera -->
+    <div id="tab-camera" style="display:none">
+      <video id="camera-video" autoplay playsinline></video>
+      <canvas id="camera-canvas" style="display:none"></canvas>
+      <div class="camera-placeholder" id="camera-placeholder">
+        <div style="font-size:3rem;margin-bottom:0.5rem">📷</div>
+        <p>Nhấn "Mở camera" để bắt đầu</p>
+      </div>
+      <div class="camera-btns">
+        <button class="btn-cam open" id="btn-open" onclick="openCamera()">📷 Mở camera</button>
+        <button class="btn-cam capture" id="btn-capture" onclick="capturePhoto()">📸 Chụp ảnh</button>
+        <button class="btn-cam stop" id="btn-stop" onclick="stopCamera()">⏹ Dừng</button>
+      </div>
+    </div>
+
+    <img id="preview-img" src="" alt="Preview">
+    <button class="btn-predict" id="btn-predict" onclick="predict()">🔍 Phân tích bệnh</button>
+  </div>
+
+  <!-- Cột phải: Kết quả -->
+  <div class="card">
+    <h2>📊 Kết quả phân tích</h2>
+    <div class="empty" id="empty-state">
+      <span class="icon">🌿</span>
+      <p>Chưa có ảnh được phân tích</p>
+    </div>
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <p>Đang phân tích ảnh...</p>
+    </div>
+    <div id="result-section" style="display:none">
+      <img id="result-img" src="" alt="Kết quả">
+      <div class="summary-bar" id="summary-bar"></div>
+      <div id="detection-list"></div>
+      <div class="btn-pdf-group">
+        <button class="btn-pdf" id="btn-pdf" onclick="exportPDF()">📄 Xuất báo cáo YOLO (PDF)</button>
+        <button class="btn-pdf btn-pdf-cnn" id="btn-pdf-cnn" onclick="exportCNNPdf()" style="display:none">📄 Xuất báo cáo CNN (PDF)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Section sản phẩm nổi bật -->
+<div class="shop-section">
+  <div class="shop-header">
+    <div>
+      <h2>🧴 Thuốc bảo vệ thực vật</h2>
+      <p>Sản phẩm phù hợp với bệnh vừa phát hiện</p>
+    </div>
+    <a href="/shop" class="btn-view-all">Xem tất cả →</a>
+  </div>
+  <div class="product-grid" id="home-product-grid">
+    <div class="loading-products">⏳ Đang tải sản phẩm...</div>
+  </div>
+</div>
+
+<!-- Modal chi tiết sản phẩm -->
+<div class="modal" id="product-modal">
+  <div class="modal-content">
+    <button class="modal-close" onclick="closeProductModal()" style="position:absolute;top:1rem;right:1rem;float:none">×</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<!-- Floating chatbot -->
+<button class="chat-fab" id="chat-fab" onclick="toggleChat()" title="Chatbot tư vấn">🤖</button>
+<div class="chat-popup" id="chat-popup">
+  <div class="chat-popup-header">
+    <div>
+      <div class="title">🤖 Chatbot tư vấn bệnh cà chua</div>
+      <small>Hỏi về triệu chứng, xử lý, phòng ngừa</small>
+    </div>
+    <button class="btn-close-chat" onclick="toggleChat()">✕</button>
+  </div>
+  <div class="chat-box" id="chat-box">
+    <div class="chat-msg bot">
+      <div class="chat-avatar">🤖</div>
+      <div class="bubble">Xin chào! Tôi là trợ lý tư vấn bệnh cà chua. Hãy hỏi tôi về triệu chứng, cách xử lý hoặc phòng ngừa bệnh!</div>
+    </div>
+  </div>
+  <div class="chat-popup-footer">
+    <div class="typing" id="typing">🤖 Đang trả lời...</div>
+    <div class="chat-input-row">
+      <input type="text" class="chat-input" id="chat-input"
+             placeholder="Hỏi về bệnh cà chua..."
+             onkeydown="if(event.key==='Enter') sendChat()">
+      <button class="btn-send" onclick="sendChat()">➤</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/header.js"></script>
+<script>
+  const token = localStorage.getItem('token');
+  const uploadArea = document.getElementById('upload-area');
+  const fileInput = document.getElementById('file-input');
+  let capturedBlob = null, currentHistoryId = null, currentCNNHistoryId = null, currentDiseases = [], stream = null;
+  let currentModel = 'yolo';
+
+  // ── Auth guard ──
+  if (!token) {
+    document.getElementById('nav-username').textContent = 'Khách';
+    uploadArea.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      document.getElementById('login-overlay').classList.add('show');
+    }, true);
+  } else {
+    uploadArea.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      capturedBlob = null;
+      const previewImg = document.getElementById('preview-img');
+      previewImg.src = URL.createObjectURL(file);
+      previewImg.style.display = 'block';
+      document.getElementById('btn-predict').style.display = 'block';
+      document.getElementById('result-section').style.display = 'none';
+      document.getElementById('empty-state').style.display = 'block';
+      document.getElementById('btn-pdf-cnn').style.display = 'none';
+      document.getElementById('btn-pdf').style.display = 'none';
+    });
+  }
+
+  document.getElementById('login-overlay').addEventListener('click', function(e) {
+    if (e.target === this) this.classList.remove('show');
+  });
+
+  // ── Set Model ──
+  function setModel(model) {
+    currentModel = model;
+    document.getElementById('btn-yolo').classList.toggle('active', model === 'yolo');
+    document.getElementById('btn-cnn').classList.toggle('active', model === 'cnn');
+
+    document.getElementById('result-section').style.display = 'none';
+    document.getElementById('empty-state').style.display = 'block';
+    document.getElementById('preview-img').style.display = 'none';
+    document.getElementById('btn-predict').style.display = 'none';
+    document.getElementById('btn-pdf').style.display = 'none';
+    document.getElementById('btn-pdf-cnn').style.display = 'none';
+    if (fileInput) fileInput.value = '';
+    capturedBlob = null;
+
+    showToast(`Đã chuyển sang ${model === 'yolo' ? 'YOLO Detection' : 'CNN Classification'}`, 'success');
+  }
+
+  function showToast(message, type = 'success') {
+    const toast = document.createElement('div');
+    const colors = { success: '#16a34a', error: '#dc2626', info: '#3b82f6' };
+    toast.style.cssText = `
+      position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%);
+      background: ${colors[type]}; color: white; padding: 0.75rem 1.5rem;
+      border-radius: 10px; font-size: 0.9rem; z-index: 9999;
+      animation: slideUpFade 0.3s ease, fadeOut 2s ease 1.7s forwards;
+      white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    `;
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2500);
+  }
+
+  // ── Tab upload / camera ──
+  function switchInputTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach((b, i) =>
+      b.classList.toggle('active', ['upload', 'camera'][i] === tab));
+    document.getElementById('tab-upload').style.display = tab === 'upload' ? 'block' : 'none';
+    document.getElementById('tab-camera').style.display = tab === 'camera' ? 'block' : 'none';
+    if (tab === 'upload') stopCamera();
+  }
+
+  // ── Camera ──
+  async function openCamera() {
+    if (!token) {
+      document.getElementById('login-overlay').classList.add('show');
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const video = document.getElementById('camera-video');
+      video.srcObject = stream;
+      video.style.display = 'block';
+      document.getElementById('camera-placeholder').style.display = 'none';
+      document.getElementById('btn-open').style.display = 'none';
+      document.getElementById('btn-capture').style.display = 'flex';
+      document.getElementById('btn-stop').style.display = 'flex';
+    } catch (err) {
+      alert('Không thể mở camera: ' + err.message);
+    }
+  }
+
+  function capturePhoto() {
+    const video = document.getElementById('camera-video');
+    const canvas = document.getElementById('camera-canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    canvas.toBlob(blob => {
+      capturedBlob = blob;
+      const previewImg = document.getElementById('preview-img');
+      previewImg.src = URL.createObjectURL(blob);
+      previewImg.style.display = 'block';
+      document.getElementById('btn-predict').style.display = 'block';
+      document.getElementById('result-section').style.display = 'none';
+      document.getElementById('empty-state').style.display = 'block';
+      document.getElementById('btn-pdf-cnn').style.display = 'none';
+      document.getElementById('btn-pdf').style.display = 'none';
+    }, 'image/jpeg');
+  }
+
+  function stopCamera() {
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+    document.getElementById('camera-video').style.display = 'none';
+    document.getElementById('camera-placeholder').style.display = 'block';
+    document.getElementById('btn-open').style.display = 'block';
+    document.getElementById('btn-capture').style.display = 'none';
+    document.getElementById('btn-stop').style.display = 'none';
+  }
+
+  // ── Predict ──
+  async function predict() {
+    const file = capturedBlob || fileInput.files[0];
+    if (!file) return;
+    if (!token) {
+      document.getElementById('login-overlay').classList.add('show');
+      return;
+    }
+
+    document.getElementById('btn-predict').disabled = true;
+    document.getElementById('loading').style.display = 'block';
+    document.getElementById('empty-state').style.display = 'none';
+    document.getElementById('result-section').style.display = 'none';
+    document.getElementById('btn-pdf-cnn').style.display = 'none';
+    document.getElementById('btn-pdf').style.display = 'none';
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const endpoint = currentModel === 'yolo' ? '/predict' : '/predict-cnn';
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token },
+        body: formData
+      });
+
+      if (res.status === 401) {
+        localStorage.clear();
+        window.location.href = '/login';
+        return;
+      }
+
+      const data = await res.json();
+
+      if (currentModel === 'yolo') {
+        displayYOLOResult(data);
+      } else {
+        displayCNNResult(data, file);
+      }
+
+    } catch (err) {
+      alert('Lỗi kết nối server: ' + err.message);
+    } finally {
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('btn-predict').disabled = false;
+    }
+  }
+
+  // Hiển thị kết quả YOLO
+  function displayYOLOResult(data) {
+    currentHistoryId = data.history_id;
+    currentDiseases = data.detections.filter(d => d.class !== 'Healthy').map(d => d.class);
+
+    document.getElementById('result-img').src = data.image_url + '?t=' + Date.now();
+    document.getElementById('result-img').style.display = 'block';
+
+    const dc = currentDiseases.length;
+    document.getElementById('summary-bar').innerHTML = `
+      <div class="summary-item"><div class="num">${data.total}</div><div class="label">Phát hiện</div></div>
+      <div class="summary-item"><div class="num" style="color:${data.has_disease ? '#ef4444' : '#22c55e'}">${dc}</div><div class="label">Bệnh</div></div>
+      <div class="summary-item"><div class="num" style="color:#22c55e">${data.total - dc}</div><div class="label">Khỏe mạnh</div></div>`;
+
+    document.getElementById('detection-list').innerHTML = data.detections.length === 0
+      ? '<p style="color:var(--slate-500);text-align:center;padding:1rem">Không phát hiện đối tượng nào.</p>'
+      : data.detections.map(d => `
+        <div class="det-card" style="border-left-color:${d.color}">
+          <div>
+            <div class="name">
+              ${d.class}
+              <span class="source-badge source-yolo">YOLO</span>
+            </div>
+            <div class="name-vi">${d.class_vi}</div>
+            <div class="advice">${d.advice}</div>
+          </div>
+          <span class="det-badge" style="background:${d.color}">${d.confidence}%</span>
+        </div>`).join('');
+
+    document.getElementById('btn-pdf').style.display = 'block';
+    document.getElementById('btn-pdf-cnn').style.display = 'none';
+    document.getElementById('result-section').style.display = 'block';
+
+    if (currentDiseases.length > 0) {
+      loadHomeProducts(currentDiseases);
+      document.querySelector('.shop-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    if (data.has_disease && currentDiseases.length > 0) {
+      addBotMessage(`Tôi vừa phát hiện: ${currentDiseases.join(', ')}. Bạn muốn tôi tư vấn thêm về cách xử lý không?`);
+    }
+  }
+
+  // Hiển thị kết quả CNN
+  function displayCNNResult(data, file) {
+    if (!data || !data.result) {
+      console.error("Invalid CNN data:", data);
+      showToast("Lỗi: Không nhận được kết quả từ server!", "error");
+      return;
+    }
+
+    const result = data.result;
+
+    if (data.history_id) {
+      currentCNNHistoryId = data.history_id;
+      console.log("CNN History ID saved:", currentCNNHistoryId);
+    } else {
+      console.warn("No history_id in CNN response");
+    }
+
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        document.getElementById('result-img').src = e.target.result;
+        document.getElementById('result-img').style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    document.getElementById('summary-bar').innerHTML = `
+      <div class="summary-item">
+        <div class="num" style="color: ${result.confidence > 70 ? '#ef4444' : '#f59e0b'}">
+          ${result.confidence}%
+        </div>
+        <div class="label">Độ tin cậy</div>
+      </div>
+      <div class="summary-item">
+        <div class="num" style="font-size: 1rem;">${result.class}</div>
+        <div class="label">Bệnh phát hiện</div>
+      </div>
+      <div class="summary-item">
+        <div class="num">CNN</div>
+        <div class="label">Model</div>
+      </div>
+    `;
+
+    let html = `
+      <div class="det-card" style="border-left-color: #22c55e">
+        <div style="flex: 1">
+          <div class="name">
+            🧠 Kết quả phân tích CNN
+            <span class="source-badge source-cnn">EfficientNet</span>
+          </div>
+          <div class="name-vi" style="font-size: 1.2rem; font-weight: 700; margin: 0.5rem 0">
+            ${result.class_vi}
+          </div>
+          <div class="advice">
+            <strong>${result.class}</strong><br>
+            Độ tin cậy: ${result.confidence}%<br>
+            ${result.advice || 'Tham khảo ý kiến chuyên gia để có biện pháp xử lý phù hợp.'}
+          </div>
+        </div>
+        <span class="det-badge" style="background: #22c55e">${result.confidence}%</span>
+      </div>
+    `;
+
+    if (result.top_3 && result.top_3.length > 0) {
+      html += `
+        <div class="det-card" style="border-left-color: #f59e0b">
+          <div style="flex: 1">
+            <div class="name">📊 Top 3 dự đoán</div>
+            ${result.top_3.map((p, i) => `
+              <div style="margin: 0.5rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--slate-700)">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <div>
+                    <span style="font-weight: 700">${i + 1}.</span>
+                    <strong>${p.class_vi}</strong>
+                    <span style="font-size: 0.8rem; color: var(--slate-400)">(${p.class})</span>
+                  </div>
+                  <span style="color: var(--green-500); font-weight: 700">${p.confidence}%</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    html += `
+      <div class="det-card" style="border-left-color: #6b7280">
+        <div>
+          <div class="name">ℹ️ Thông tin</div>
+          <div class="advice">
+            • CNN phân tích toàn bộ ảnh, không chỉ các vùng bounding box<br>
+            • Phù hợp để phát hiện bệnh ở giai đoạn sớm<br>
+            • Kết quả dựa trên model EfficientNetB0 đã train với 9 classes
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('detection-list').innerHTML = html;
+    document.getElementById('btn-pdf').style.display = 'none';
+    document.getElementById('btn-pdf-cnn').style.display = 'block';
+    document.getElementById('result-section').style.display = 'block';
+  }
+
+  // ── PDF cho YOLO ──
+  async function exportPDF() {
+    if (!currentHistoryId) return;
+    const res = await fetch(`/api/export-pdf/${currentHistoryId}`, {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (!res.ok) {
+      alert('Lỗi xuất PDF!');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `baocao_yolo_${currentHistoryId}.pdf`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // ── PDF cho CNN ──
+  async function exportCNNPdf() {
+    if (!currentCNNHistoryId) {
+      alert('❌ Không có dữ liệu để xuất PDF!\n\nVui lòng phân tích ảnh bằng CNN trước.');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/export-cnn-pdf/${currentCNNHistoryId}`, {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      if (!res.ok) {
+        alert('Lỗi xuất PDF CNN!');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `baocao_cnn_${currentCNNHistoryId}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('Lỗi: ' + err.message);
+    }
+  }
+
+  // ── Shop ──
+  async function loadHomeProducts(diseases = []) {
+    const grid = document.getElementById('home-product-grid');
+    if (!grid) return;
+    try {
+      const url = diseases.length > 0 ? `/api/products?disease=${encodeURIComponent(diseases[0])}` : '/api/products';
+      const headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+      const res = await fetch(url, { headers });
+      const products = await res.json();
+      if (products.length === 0) {
+        grid.innerHTML = '<div class="loading-products">Không có sản phẩm nào</div>';
+        return;
+      }
+      grid.innerHTML = products.slice(0, 8).map(p => `
+        <div class="p-card" onclick="showProductDetail(${p.id})" style="cursor:pointer">
+          <div class="p-card-img">
+            ${p.image_url
+              ? `<img src="${p.image_url}" alt="${p.name}" onerror="this.parentElement.innerHTML='<div class=\\'no-img\\'>🧴</div>'">`
+              : '<div class="no-img">🧴</div>'}
+            ${p.stock < 10 && p.stock > 0 ? '<span class="p-card-badge">Sắp hết</span>' : ''}
+            ${p.stock === 0 ? '<span class="p-card-badge">Hết hàng</span>' : ''}
+          </div>
+          <div class="p-card-body">
+            <div class="p-card-origin">🇻🇳 Việt Nam</div>
+            <div class="p-card-name">${p.name}</div>
+            <div class="p-card-desc">${p.description || ''}</div>
+            <div class="p-card-price">${p.price.toLocaleString('vi-VN')}đ</div>
+            <div class="p-card-unit">/ ${p.unit}</div>
+            <div class="p-card-tags">
+              ${p.diseases ? p.diseases.split(',').filter(d => d.trim()).slice(0, 2).map(d => `<span class="p-card-tag">${d.trim()}</span>`).join('') : ''}
+            </div>
+            <button class="btn-buy" ${p.stock === 0 ? 'disabled' : ''} onclick="event.stopPropagation(); buyNow(${p.id},'${p.name.replace(/'/g, "\\'")}',${p.price},'${p.unit}')">
+              ${p.stock === 0 ? 'Hết hàng' : '🛒 Chọn mua'}
+            </button>
+          </div>
+        </div>`).join('');
+    } catch {
+      grid.innerHTML = '<div class="loading-products">Không thể tải sản phẩm</div>';
+    }
+  }
+
+  function buyNow(id, name, price, unit, qty = 1) {
+    if (!token) {
+      document.getElementById('login-overlay').classList.add('show');
+      return;
+    }
+    let cart = JSON.parse(localStorage.getItem('cart') || '[]');
+    const existing = cart.find(i => i.id === id);
+    if (existing) {
+      existing.quantity += qty;
+    } else {
+      cart.push({ id, name, price, unit, quantity: qty });
+    }
+    localStorage.setItem('cart', JSON.stringify(cart));
+    if (typeof updateNavCartBadge === 'function') updateNavCartBadge();
+    showToast('✅ Đã thêm vào giỏ hàng!', 'success');
+  }
+
+  // ── Chatbot ──
+  function addUserMessage(t) {
+    document.getElementById('chat-box').innerHTML += `<div class="chat-msg user"><div class="chat-avatar">👤</div><div class="bubble">${t}</div></div>`;
+    scrollChat();
+  }
+
+  function addBotMessage(t) {
+    document.getElementById('chat-box').innerHTML += `<div class="chat-msg bot"><div class="chat-avatar">🤖</div><div class="bubble">${t}</div></div>`;
+    document.getElementById('chat-popup').classList.add('open');
+    document.getElementById('chat-fab').textContent = '✕';
+    scrollChat();
+  }
+
+  function scrollChat() {
+    const b = document.getElementById('chat-box');
+    b.scrollTop = b.scrollHeight;
+  }
+
+  async function sendChat() {
+    if (!token) {
+      document.getElementById('login-overlay').classList.add('show');
+      return;
+    }
+    const input = document.getElementById('chat-input');
+    const msg = input.value.trim();
+    if (!msg) return;
+    input.value = '';
+    addUserMessage(msg);
+    document.getElementById('typing').style.display = 'block';
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ message: msg, diseases: currentDiseases || [] })
+      });
+      const data = await res.json();
+      addBotMessage(data.reply || 'Xin lỗi, có lỗi xảy ra!');
+    } catch {
+      addBotMessage('Xin lỗi, có lỗi xảy ra. Vui lòng thử lại!');
+    } finally {
+      document.getElementById('typing').style.display = 'none';
+    }
+  }
+
+  function toggleChat() {
+    const popup = document.getElementById('chat-popup');
+    const fab = document.getElementById('chat-fab');
+    const isOpen = popup.classList.toggle('open');
+    fab.textContent = isOpen ? '✕' : '🤖';
+    if (isOpen) {
+      setTimeout(() => document.getElementById('chat-input').focus(), 300);
+      scrollChat();
+    }
+  }
+
+  // ── Modal chi tiết sản phẩm ──
+  let currentProduct = null;
+
+  async function showProductDetail(id) {
+    if (!token) {
+      document.getElementById('login-overlay').classList.add('show');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/products/${id}`, { headers: { 'Authorization': 'Bearer ' + token } });
+      currentProduct = await res.json();
+      const p = currentProduct;
+      document.getElementById('modal-body').innerHTML = `
+        <div class="modal-grid" style="margin-bottom:0">
+          <div>
+            ${p.image_url
+              ? `<img class="modal-img" src="${p.image_url}" alt="${p.name}" onerror="this.outerHTML='<div class=\\'modal-no-img\\'>🧴</div>'">`
+              : '<div class="modal-no-img">🧴</div>'}
+          </div>
+          <div>
+            <h2 style="font-size:1.15rem;margin-bottom:0.75rem;line-height:1.4">${p.name}</h2>
+            <div style="font-size:1.6rem;font-weight:700;color:var(--green-500)">
+              ${p.price.toLocaleString('vi-VN')}đ
+              <span style="font-size:0.85rem;color:var(--slate-500);font-weight:400">/${p.unit}</span>
+            </div>
+            <div style="font-size:0.85rem;color:var(--slate-500);margin:0.5rem 0 1rem">
+              Còn lại: <b style="color:var(--slate-200)">${p.stock} ${p.unit}</b>
+            </div>
+            <div class="qty-row">
+              <button class="btn-qty" onclick="changeModalQty(-1)">−</button>
+              <span class="qty-num" id="modal-qty">1</span>
+              <button class="btn-qty" onclick="changeModalQty(1)">+</button>
+              <span style="font-size:0.82rem;color:var(--slate-500)">× ${p.price.toLocaleString('vi-VN')}đ</span>
+            </div>
+            <button class="btn-add-modal" id="btn-add-modal" ${p.stock === 0 ? 'disabled' : ''} onclick="addFromModal()">
+              ${p.stock === 0 ? 'Hết hàng' : '🛒 Thêm vào giỏ hàng'}
+            </button>
+          </div>
+        </div>
+        <hr class="modal-divider">
+        <p class="modal-section-title">📋 Mô tả sản phẩm</p>
+        <p class="modal-desc">${p.description || 'Chưa có mô tả.'}</p>
+        <hr class="modal-divider">
+        <p class="modal-section-title">🍃 Bệnh áp dụng</p>
+        <div class="modal-tags">
+          ${p.diseases ? p.diseases.split(',').filter(d => d.trim()).map(d => `<span class="modal-tag">${d.trim()}</span>`).join('') : '<span class="modal-tag">Tất cả bệnh</span>'}
+        </div>`;
+      document.getElementById('product-modal').classList.add('show');
+    } catch {
+      alert('Lỗi tải sản phẩm!');
+    }
+  }
+
+  function changeModalQty(delta) {
+    const el = document.getElementById('modal-qty');
+    const val = parseInt(el.textContent) + delta;
+    if (val >= 1 && val <= (currentProduct?.stock || 99)) el.textContent = val;
+  }
+
+  function addFromModal() {
+    if (!currentProduct) return;
+    const qty = parseInt(document.getElementById('modal-qty').textContent);
+    buyNow(currentProduct.id, currentProduct.name, currentProduct.price, currentProduct.unit, qty);
+    closeProductModal();
+  }
+
+  function closeProductModal() {
+    document.getElementById('product-modal').classList.remove('show');
+    currentProduct = null;
+  }
+
+  document.getElementById('product-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeProductModal();
+  });
+
+  // Khởi tạo
+  loadHomeProducts();
+</script>
+</body>
+</html>

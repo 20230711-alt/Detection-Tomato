@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lịch sử tra cứu — TomatoAI</title>
+    <link rel="stylesheet" href="/static/css/shared.css">
+    <style>
+        .container { max-width: 1000px; margin: 2rem auto; padding: 0 1rem; }
+        .history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+        .history-card { background: var(--slate-800); border-radius: 12px; overflow: hidden; border: 1px solid var(--slate-700); transition: border-color 0.2s; }
+        .history-card:hover { border-color: var(--green-500); }
+        .history-card img.thumb { width: 100%; height: 160px; object-fit: cover; cursor: pointer; }
+        .history-card .info { padding: 1rem; }
+        .history-card .date { font-size: 0.8rem; color: var(--slate-500); margin-bottom: 0.5rem; }
+        .status { display: inline-block; padding: 0.25rem 0.6rem; border-radius: 20px; font-size: 0.8rem; font-weight: 600; }
+        .status.disease { background: var(--red-900); color: #fca5a5; }
+        .status.healthy { background: #052e16; color: #86efac; }
+        .card-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+        .btn-detail { flex: 1; padding: 0.4rem; background: var(--slate-700); color: var(--slate-200); border: none; border-radius: 6px; font-size: 0.8rem; cursor: pointer; }
+        .btn-pdf-sm { flex: 1; padding: 0.4rem; background: var(--blue-700); color: white; border: none; border-radius: 6px; font-size: 0.8rem; cursor: pointer; }
+        .btn-pdf-cnn-sm { background: #059669; }
+        .modal-content img { width: 100%; border-radius: 8px; margin-bottom: 1rem; }
+        .det-card { border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 0.5rem; border-left: 4px solid; background: var(--slate-900); display: flex; justify-content: space-between; }
+        .loading { text-align: center; padding: 2rem; color: var(--slate-500); }
+        .empty { text-align: center; padding: 3rem; color: var(--slate-500); }
+        .model-badge { background: #065f46; color: white; padding: 2px 8px; border-radius: 4px; font-size: 11px; margin-left: 8px; display: inline-block; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-left">
+        <img src="/static/images/logo.png" alt="TomatoAI Logo" class="logo-img">
+        <div class="header-title">
+            <h1>Hệ thống nhận diện bệnh lá cà chua</h1>
+            <p>Lịch sử tra cứu</p>
+        </div>
+    </div>
+    <div class="nav-center">
+        <a href="/home">🏠 Trang chủ</a>
+        <div class="dropdown">
+            <a class="dropdown-toggle">🧴 Thuốc ▾</a>
+            <div class="dropdown-menu">
+                <a href="/shop">🛒 Tất cả sản phẩm</a>
+                <a href="/shop?disease=Early Blight">🍃 Thuốc trị đốm sớm</a>
+                <a href="/shop?disease=Late Blight">🍃 Thuốc trị mốc sương</a>
+                <a href="/shop?disease=Leaf Mold">🍃 Thuốc trị mốc lá</a>
+                <a href="/shop?disease=Septoria">🍃 Thuốc trị Septoria</a>
+                <a href="/shop?disease=Spider Mites">🍃 Thuốc trị nhện đỏ</a>
+                <a href="/shop?disease=Mosaic Virus">🍃 Thuốc trị virus khảm</a>
+                <a href="/shop?disease=Leaf Miner">🍃 Thuốc trị sâu vẽ bùa</a>
+                <a href="/orders-page">📦 Đơn hàng của tôi</a>
+            </div>
+        </div>
+    </div>
+    <div class="nav">
+        <a href="/cart">🛒 Giỏ hàng</a>
+        <a href="/history-page">📋 Lịch sử</a>
+        <a href="/admin-page" id="nav-admin" style="display:none">⚙️ Quản trị</a>
+        <span>👤 <span id="nav-username"></span></span>
+        <button class="btn-logout" onclick="logout()">Đăng xuất</button>
+    </div>
+</header>
+
+<div class="container">
+    <div class="page-title">📋 Lịch sử tra cứu của tôi</div>
+    <div class="loading" id="loading" style="display:block">⏳ Đang tải lịch sử...</div>
+    <div class="empty" id="empty" style="display:none">📭 Chưa có lịch sử tra cứu nào</div>
+    <div class="history-grid" id="history-grid"></div>
+</div>
+
+<!-- Modal chi tiết -->
+<div class="modal" id="modal">
+    <div class="modal-content">
+        <button class="modal-close" onclick="closeModal()">×</button>
+        <h3>Chi tiết kết quả</h3>
+        <img id="modal-img" src="" alt="">
+        <div id="modal-detections"></div>
+    </div>
+</div>
+
+<script src="/static/js/header.js"></script>
+<script>
+    const token = localStorage.getItem('token');
+
+    // Kiểm tra đăng nhập
+    if (!token) {
+        window.location.href = '/login';
+    }
+
+    // Hiển thị username
+    const username = localStorage.getItem('username');
+    if (username) {
+        document.getElementById('nav-username').textContent = username;
+    }
+
+    // Hiển thị admin menu nếu là admin
+    const role = localStorage.getItem('role');
+    if (role === 'admin') {
+        document.getElementById('nav-admin').style.display = 'inline-block';
+    }
+
+    // Hàm xem chi tiết
+    function showDetail(imgUrl, resultStr) {
+        try {
+            const detections = JSON.parse(resultStr);
+            document.getElementById('modal-img').src = imgUrl;
+
+            let html = '';
+            if (Array.isArray(detections)) {
+                html = detections.map(d => `
+                    <div class="det-card" style="border-left-color: ${d.color || '#6b7280'}">
+                        <div>
+                            <strong>${d.class || 'Unknown'}</strong><br>
+                            <small>${d.class_vi || ''}</small>
+                            <p style="margin-top: 5px; font-size: 0.85rem;">${d.advice || ''}</p>
+                        </div>
+                        <span class="badge" style="background: ${d.color || '#6b7280'}">${d.confidence || 0}%</span>
+                    </div>
+                `).join('');
+            } else {
+                html = `<div class="det-card">${JSON.stringify(detections)}</div>`;
+            }
+
+            document.getElementById('modal-detections').innerHTML = html;
+            document.getElementById('modal').classList.add('show');
+        } catch (e) {
+            console.error('Lỗi parse JSON:', e);
+            document.getElementById('modal-detections').innerHTML = '<p>Lỗi hiển thị dữ liệu</p>';
+            document.getElementById('modal').classList.add('show');
+        }
+    }
+
+    function closeModal() {
+        document.getElementById('modal').classList.remove('show');
+    }
+
+    // Xuất PDF cho YOLO
+    async function exportPDF(historyId) {
+        try {
+            const res = await fetch(`/api/export-pdf/${historyId}`, {
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+            if (!res.ok) throw new Error('Lỗi xuất PDF');
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `baocao_yolo_${historyId}.pdf`;
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            alert('Lỗi: ' + err.message);
+        }
+    }
+
+    // Xuất PDF cho CNN
+    async function exportCNNPdf(historyId) {
+        try {
+            const res = await fetch(`/api/export-cnn-pdf/${historyId}`, {
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+            if (!res.ok) throw new Error('Lỗi xuất PDF CNN');
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `baocao_cnn_${historyId}.pdf`;
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            alert('Lỗi: ' + err.message);
+        }
+    }
+
+    // Tải lịch sử
+    async function loadHistory() {
+        const loading = document.getElementById('loading');
+        const empty = document.getElementById('empty');
+        const grid = document.getElementById('history-grid');
+
+        loading.style.display = 'block';
+        empty.style.display = 'none';
+        grid.innerHTML = '';
+
+        try {
+            const res = await fetch('/api/history', {
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+
+            if (res.status === 401) {
+                localStorage.clear();
+                window.location.href = '/login';
+                return;
+            }
+
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+
+            const histories = await res.json();
+            loading.style.display = 'none';
+
+            if (!histories || histories.length === 0) {
+                empty.style.display = 'block';
+                return;
+            }
+
+            // Hiển thị danh sách
+            grid.innerHTML = histories.map(h => {
+                // Xác định model dựa vào image_url
+                const isCNN = h.image_url && h.image_url.includes('cnn_');
+                const modelType = isCNN ? 'CNN' : 'YOLO';
+
+                // Lấy thông tin bệnh từ result
+                let diseaseName = 'Không xác định';
+                try {
+                    const result = typeof h.result === 'string' ? JSON.parse(h.result) : h.result;
+                    if (Array.isArray(result) && result.length > 0) {
+                        diseaseName = result[0].class_vi || result[0].class || 'Không xác định';
+                    } else if (result.class) {
+                        diseaseName = result.class_vi || result.class;
+                    }
+                } catch(e) {}
+
+                return `
+                    <div class="history-card">
+                        <img class="thumb" src="${h.image_url}" alt="History" onclick='showDetail("${h.image_url}", ${JSON.stringify(JSON.stringify(h.result))})'>
+                        <div class="info">
+                            <div class="date">🕐 ${new Date(h.created_at).toLocaleString('vi-VN')}</div>
+                            <div>
+                                <span class="status ${h.has_disease ? 'disease' : 'healthy'}">
+                                    ${h.has_disease ? '⚠️ Có bệnh' : '✅ Khỏe mạnh'}
+                                </span>
+                                <span class="model-badge">${modelType}</span>
+                            </div>
+                            <div style="font-size: 0.85rem; margin-top: 8px; color: var(--slate-400);">
+                                ${diseaseName}
+                            </div>
+                            <div class="card-actions">
+                                <button class="btn-detail" onclick='showDetail("${h.image_url}", ${JSON.stringify(JSON.stringify(h.result))})'>🔍 Chi tiết</button>
+                                ${isCNN ?
+                                    `<button class="btn-pdf-sm btn-pdf-cnn-sm" onclick="exportCNNPdf(${h.id})">📄 PDF CNN</button>` :
+                                    `<button class="btn-pdf-sm" onclick="exportPDF(${h.id})">📄 PDF YOLO</button>`
+                                }
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+        } catch (err) {
+            console.error('Lỗi tải lịch sử:', err);
+            loading.style.display = 'none';
+            empty.style.display = 'block';
+            empty.innerHTML = '<span class="icon">❌</span><p>Lỗi tải dữ liệu. Vui lòng thử lại sau!</p>';
+        }
+    }
+
+    // Khởi tạo
+    loadHistory();
+</script>
+</body>
+</html>

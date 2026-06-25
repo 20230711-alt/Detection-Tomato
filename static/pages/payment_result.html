@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kết quả thanh toán — TomatoAI</title>
+  <link rel="stylesheet" href="/static/css/shared.css">
+  <style>
+    body { display: flex; flex-direction: column; min-height: 100vh; }
+    .center { flex: 1; display: flex; align-items: center; justify-content: center; padding: 2rem; }
+    .result-card { max-width: 480px; width: 100%; background: var(--slate-800); border-radius: 20px; padding: 2.5rem 2rem; text-align: center; border: 1px solid var(--slate-700); }
+    .result-icon { font-size: 5rem; margin-bottom: 1.2rem; }
+    .result-title { font-size: 1.6rem; font-weight: 700; margin-bottom: 0.5rem; }
+    .result-title.success { color: #22c55e; }
+    .result-title.failed  { color: #ef4444; }
+    .result-desc { color: var(--slate-400); font-size: 0.9rem; margin-bottom: 1.5rem; line-height: 1.6; }
+    .info-table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; text-align: left; font-size: 0.85rem; }
+    .info-table td { padding: 0.5rem 0.4rem; border-bottom: 1px solid var(--slate-700); }
+    .info-table td:first-child { color: var(--slate-400); width: 45%; }
+    .info-table td:last-child  { font-weight: 600; color: var(--slate-200); }
+    .btn-group { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; }
+    .btn-primary { padding: 0.75rem 1.5rem; background: var(--green-600); color: white; border: none; border-radius: 10px; text-decoration: none; font-weight: 600; font-size: 0.95rem; cursor: pointer; transition: background 0.2s; }
+    .btn-primary:hover { background: var(--green-700); }
+    .btn-secondary { padding: 0.75rem 1.5rem; background: var(--slate-700); color: var(--slate-200); border: none; border-radius: 10px; text-decoration: none; font-weight: 600; font-size: 0.95rem; cursor: pointer; transition: background 0.2s; }
+    .btn-secondary:hover { background: var(--slate-600); }
+    .badge-code { display: inline-block; background: var(--slate-900); border: 1px solid var(--slate-600); border-radius: 6px; padding: 0.15rem 0.5rem; font-family: monospace; font-size: 0.85rem; color: var(--slate-300); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <img src="/static/images/logo.png" alt="TomatoAI Logo" class="logo-img">
+    <div class="header-title">
+      <h1>Hệ thống nhận diện bệnh lá cà chua</h1>
+      <p>YOLO · FastAPI · Đồ án tốt nghiệp</p>
+    </div>
+  </div>
+  <div class="nav-center"><a href="/home">🏠 Trang chủ</a></div>
+  <div class="nav">
+    <a href="/cart">🛒 Giỏ hàng</a>
+    <a href="/orders-page">📦 Đơn hàng</a>
+    <span>👤 <span id="nav-username"></span></span>
+    <button class="btn-logout" onclick="logout()">Đăng xuất</button>
+  </div>
+</header>
+
+<div class="center">
+  <div class="result-card" id="result-card">
+    <!-- Nội dung được render bằng JS -->
+    <div class="result-icon">⏳</div>
+    <div class="result-title">Đang xử lý...</div>
+  </div>
+</div>
+
+<script src="/static/js/header.js"></script>
+<script>
+  // Parse query params từ URL
+  const params  = new URLSearchParams(window.location.search);
+  const status  = params.get('status');   // 'success' | 'failed'
+  const txn     = params.get('txn');      // mã giao dịch
+  const orderId = params.get('order');    // ID đơn hàng
+  const code    = params.get('code');     // response code khi thất bại
+
+  // Map mã lỗi VNPay → thông báo tiếng Việt
+  const errorMessages = {
+    '07': 'Trừ tiền thành công nhưng giao dịch bị nghi ngờ (liên quan lừa đảo)',
+    '09': 'Thẻ/Tài khoản chưa đăng ký Internet Banking',
+    '10': 'Xác thực thẻ/tài khoản quá 3 lần. Tài khoản bị khóa.',
+    '11': 'Phiên giao dịch hết hạn. Vui lòng thử lại.',
+    '12': 'Thẻ/Tài khoản bị khóa.',
+    '13': 'Sai OTP. Vui lòng thử lại.',
+    '24': 'Khách hàng hủy giao dịch.',
+    '51': 'Tài khoản không đủ số dư.',
+    '65': 'Vượt hạn mức giao dịch trong ngày.',
+    '75': 'Ngân hàng thanh toán đang bảo trì.',
+    '79': 'Nhập sai mật khẩu quá số lần quy định.',
+    '99': 'Lỗi không xác định từ VNPay.',
+  };
+
+  function renderSuccess() {
+    document.getElementById('result-card').innerHTML = `
+      <div class="result-icon">✅</div>
+      <div class="result-title success">Thanh toán thành công!</div>
+      <p class="result-desc">Đơn hàng của bạn đã được thanh toán qua VNPay.<br>Chúng tôi sẽ xử lý và giao hàng sớm nhất.</p>
+      <table class="info-table">
+        <tr><td>Mã đơn hàng</td><td>#${orderId || '—'}</td></tr>
+        <tr><td>Mã giao dịch</td><td><span class="badge-code">${txn || '—'}</span></td></tr>
+        <tr><td>Phương thức</td><td>VNPay</td></tr>
+        <tr><td>Trạng thái</td><td style="color:#22c55e">✅ Đã thanh toán</td></tr>
+      </table>
+      <div class="btn-group">
+        <a href="/orders-page" class="btn-primary">📦 Xem đơn hàng</a>
+        <a href="/shop" class="btn-secondary">🛒 Tiếp tục mua</a>
+      </div>`;
+  }
+
+  function renderFailed() {
+    const msg = errorMessages[code] || 'Giao dịch không thành công. Vui lòng thử lại.';
+    document.getElementById('result-card').innerHTML = `
+      <div class="result-icon">❌</div>
+      <div class="result-title failed">Thanh toán thất bại</div>
+      <p class="result-desc">${msg}</p>
+      <table class="info-table">
+        <tr><td>Mã giao dịch</td><td><span class="badge-code">${txn || '—'}</span></td></tr>
+        <tr><td>Mã lỗi VNPay</td><td><span class="badge-code">${code || '—'}</span></td></tr>
+        <tr><td>Trạng thái</td><td style="color:#ef4444">❌ Thất bại</td></tr>
+      </table>
+      <div class="btn-group">
+        <a href="/cart" class="btn-primary">🔄 Thử lại</a>
+        <a href="/orders-page" class="btn-secondary">📦 Xem đơn hàng</a>
+      </div>`;
+  }
+
+  // Render theo status
+  if (status === 'success') {
+    renderSuccess();
+  } else if (status === 'failed') {
+    renderFailed();
+  } else {
+    document.getElementById('result-card').innerHTML = `
+      <div class="result-icon">❓</div>
+      <div class="result-title">Trạng thái không xác định</div>
+      <p class="result-desc">Vui lòng kiểm tra lại trong mục Đơn hàng.</p>
+      <div class="btn-group">
+        <a href="/orders-page" class="btn-primary">📦 Xem đơn hàng</a>
+      </div>`;
+  }
+</script>
+</body>
+</html>

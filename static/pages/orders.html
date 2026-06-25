@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Đơn hàng của tôi — TomatoAI</title>
+  <link rel="stylesheet" href="/static/css/shared.css">
+  <style>
+    .container { max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+    .order-card { background: var(--slate-800); border-radius: 12px; border: 1px solid var(--slate-700); margin-bottom: 1.2rem; overflow: hidden; }
+    .order-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.2rem; border-bottom: 1px solid var(--slate-700); flex-wrap: wrap; gap: 0.5rem; }
+    .order-id { font-weight: 700; font-size: 1rem; }
+    .order-date { color: var(--slate-500); font-size: 0.82rem; }
+    .order-body { padding: 1rem 1.2rem; }
+    .order-items { margin-bottom: 0.75rem; }
+    .order-item  { display: flex; justify-content: space-between; padding: 0.3rem 0; font-size: 0.88rem; color: var(--slate-300); }
+    .order-total { display: flex; justify-content: space-between; font-weight: 700; color: var(--green-500); border-top: 1px solid var(--slate-700); padding-top: 0.6rem; margin-top: 0.4rem; }
+    .order-info  { font-size: 0.82rem; color: var(--slate-400); margin-top: 0.5rem; }
+
+    /* Status badges */
+    .status-badge { padding: 0.3rem 0.7rem; border-radius: 20px; font-size: 0.78rem; font-weight: 700; }
+    .status-pending   { background: #451a03; color: #fdba74; }
+    .status-paid      { background: #052e16; color: #86efac; }
+    .status-shipping  { background: #1e3a5f; color: #93c5fd; }
+    .status-done      { background: #1a2e1a; color: #4ade80; }
+    .status-cancelled { background: #3f1a1a; color: #fca5a5; }
+    .status-unpaid    { background: #3f2a0a; color: #fcd34d; }
+
+    /* Payment status badge */
+    .pay-badge { display: inline-flex; align-items: center; gap: 4px; padding: 0.25rem 0.6rem; border-radius: 20px; font-size: 0.75rem; font-weight: 600; }
+    .pay-success { background: #052e16; color: #86efac; }
+    .pay-pending  { background: #1c1c1c; color: #94a3b8; }
+    .pay-failed   { background: #3f1a1a; color: #fca5a5; }
+
+    .order-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
+    .btn-pay { padding: 0.45rem 1rem; background: #003087; color: white; border: none; border-radius: 8px; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: background 0.2s; font-family: inherit; }
+    .btn-pay:hover { background: #00206b; }
+    .empty { text-align: center; padding: 3rem; color: var(--slate-500); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <img src="/static/images/logo.png" alt="TomatoAI Logo" class="logo-img">
+    <div class="header-title">
+      <h1>Hệ thống nhận diện bệnh lá cà chua</h1>
+      <p>YOLO · FastAPI · Đồ án tốt nghiệp</p>
+    </div>
+  </div>
+  <div class="nav-center">
+    <a href="/home">🏠 Trang chủ</a>
+    <div class="dropdown">
+      <a class="dropdown-toggle">🧴 Thuốc ▾</a>
+      <div class="dropdown-menu">
+        <a href="/shop">🛒 Tất cả sản phẩm</a>
+        <a href="/orders-page">📦 Đơn hàng của tôi</a>
+      </div>
+    </div>
+  </div>
+  <div class="nav">
+    <a href="/cart" class="nav-cart-btn">🛒 Giỏ hàng<span class="nav-cart-badge" id="nav-cart-badge"></span></a>
+    <a href="/history-page">📋 Lịch sử</a>
+    <a href="/admin-page" id="nav-admin" style="display:none">⚙️ Quản trị</a>
+    <span>👤 <span id="nav-username"></span></span>
+    <button class="btn-logout" onclick="logout()">Đăng xuất</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="page-title">📦 Đơn hàng của tôi</div>
+  <div id="orders-list"><div class="empty">⏳ Đang tải...</div></div>
+</div>
+
+<script src="/static/js/header.js"></script>
+<script>
+  const token = localStorage.getItem('token');
+  if (!token) window.location.href = '/login';
+
+  const statusMap = {
+    pending:   { label: '⏳ Chờ xác nhận', cls: 'status-pending'   },
+    unpaid:    { label: '💳 Chờ thanh toán', cls: 'status-unpaid'   },
+    paid:      { label: '✅ Đã thanh toán', cls: 'status-paid'      },
+    shipping:  { label: '🚚 Đang giao hàng', cls: 'status-shipping' },
+    done:      { label: '🎉 Hoàn thành',    cls: 'status-done'      },
+    cancelled: { label: '❌ Đã hủy',        cls: 'status-cancelled' },
+  };
+
+  // Thanh toán lại qua VNPay
+  async function payVNPay(orderId) {
+    try {
+      const res = await fetch('/api/payment/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ order_id: orderId })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.detail || 'Lỗi tạo thanh toán!'); return; }
+      window.location.href = data.payment_url;
+    } catch {
+      alert('Lỗi kết nối server!');
+    }
+  }
+
+  async function loadOrders() {
+    const res    = await fetch('/api/orders', { headers: { 'Authorization': 'Bearer ' + token } });
+    const orders = await res.json();
+    const list   = document.getElementById('orders-list');
+
+    if (!orders.length) {
+      list.innerHTML = '<div class="empty">📭 Bạn chưa có đơn hàng nào.<br><br><a href="/shop" style="color:var(--green-500)">Mua sắm ngay →</a></div>';
+      return;
+    }
+
+    // Lấy trạng thái payment cho mỗi đơn
+    const payStatuses = {};
+    await Promise.all(orders.map(async o => {
+      try {
+        const r = await fetch(`/api/payment/status/${o.id}`, { headers: { 'Authorization': 'Bearer ' + token } });
+        payStatuses[o.id] = r.ok ? await r.json() : { status: 'not_found' };
+      } catch { payStatuses[o.id] = { status: 'not_found' }; }
+    }));
+
+    list.innerHTML = orders.map(o => {
+      const s   = statusMap[o.status] || { label: o.status, cls: 'status-pending' };
+      const pay = payStatuses[o.id] || {};
+
+      let payBadge = '';
+      let payBtn   = '';
+      if (pay.status === 'success') {
+        payBadge = `<span class="pay-badge pay-success">💳 VNPay thành công</span>`;
+      } else if (pay.status === 'pending' || pay.status === 'failed') {
+        payBadge = `<span class="pay-badge pay-failed">💳 Chưa thanh toán</span>`;
+        // Cho phép thanh toán lại nếu đơn chưa done/cancelled
+        if (!['done','cancelled','paid'].includes(o.status)) {
+          payBtn = `<button class="btn-pay" onclick="payVNPay(${o.id})">💳 Thanh toán VNPay</button>`;
+        }
+      } else if (pay.status === 'not_found' && o.status === 'pending') {
+        // Đơn COD hoặc chưa thanh toán, vẫn cho option VNPay
+        payBtn = `<button class="btn-pay" onclick="payVNPay(${o.id})">💳 Thanh toán VNPay</button>`;
+      }
+
+      return `
+        <div class="order-card">
+          <div class="order-header">
+            <div>
+              <span class="order-id">Đơn #${o.id}</span>
+              <span class="order-date"> · ${new Date(o.created_at).toLocaleString('vi-VN')}</span>
+            </div>
+            <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+              ${payBadge}
+              <span class="status-badge ${s.cls}">${s.label}</span>
+            </div>
+          </div>
+          <div class="order-body">
+            <div class="order-items">
+              ${o.items.map(i => `
+                <div class="order-item">
+                  <span>🧴 ${i.product_name} × ${i.quantity}</span>
+                  <span>${(i.price * i.quantity).toLocaleString('vi-VN')}đ</span>
+                </div>`).join('')}
+            </div>
+            <div class="order-total"><span>Tổng cộng</span><span>${o.total_amount.toLocaleString('vi-VN')}đ</span></div>
+            <div class="order-info">📞 ${o.phone} · 📍 ${o.address}</div>
+            ${payBtn ? `<div class="order-actions">${payBtn}</div>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  loadOrders();
+</script>
+</body>
+</html>

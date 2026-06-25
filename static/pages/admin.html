@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản trị — TomatoAI</title>
+  <link rel="stylesheet" href="/static/css/shared.css">
+  <style>
+    .container { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
+    .stat-card { background: var(--slate-800); border-radius: 12px; padding: 1.2rem; border: 1px solid var(--slate-700); text-align: center; }
+    .stat-card .num   { font-size: 2rem; font-weight: 700; color: var(--green-500); }
+    .stat-card .label { font-size: 0.8rem; color: var(--slate-500); margin-top: 4px; }
+    @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <img src="/static/images/logo.png" alt="TomatoAI Logo" class="logo-img">
+    <div class="header-title">
+      <h1>Hệ thống nhận diện bệnh lá cà chua</h1>
+      <p>Trang quản trị</p>
+    </div>
+  </div>
+  <div class="nav-center">
+    <a href="/home">🏠 Trang chủ</a>
+    <div class="dropdown">
+      <a class="dropdown-toggle">🧴 Thuốc ▾</a>
+      <div class="dropdown-menu">
+        <a href="/shop">🛒 Tất cả sản phẩm</a>
+        <a href="/shop?disease=Early Blight">🍃 Thuốc trị đốm sớm</a>
+        <a href="/shop?disease=Late Blight">🍃 Thuốc trị mốc sương</a>
+        <a href="/shop?disease=Leaf Mold">🍃 Thuốc trị mốc lá</a>
+        <a href="/shop?disease=Septoria">🍃 Thuốc trị Septoria</a>
+        <a href="/shop?disease=Spider Mites">🍃 Thuốc trị nhện đỏ</a>
+        <a href="/shop?disease=Mosaic Virus">🍃 Thuốc trị virus khảm</a>
+        <a href="/shop?disease=Leaf Miner">🍃 Thuốc trị sâu vẽ bùa</a>
+        <a href="/orders-page">📦 Đơn hàng của tôi</a>
+      </div>
+    </div>
+  </div>
+  <div class="nav">
+    <a href="/cart">🛒 Giỏ hàng</a>
+    <a href="/history-page">📋 Lịch sử</a>
+    <a href="/admin-page" id="nav-admin" style="display:none">⚙️ Quản trị</a>
+    <span>👤 <span id="nav-username"></span></span>
+    <button class="btn-logout" onclick="logout()">Đăng xuất</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="stats">
+    <div class="stat-card"><div class="num" id="stat-users">-</div><div class="label">Người dùng</div></div>
+    <div class="stat-card"><div class="num" id="stat-histories">-</div><div class="label">Lượt tra cứu</div></div>
+    <div class="stat-card"><div class="num" id="stat-disease" style="color:#ef4444">-</div><div class="label">Phát hiện bệnh</div></div>
+    <div class="stat-card"><div class="num" id="stat-healthy">-</div><div class="label">Khỏe mạnh</div></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('users')">👥 Quản lý người dùng</div>
+    <div class="tab" onclick="switchTab('histories')">📋 Lịch sử tra cứu</div>
+  </div>
+
+  <div class="panel active" id="panel-users">
+    <div class="card">
+      <h2>👥 Danh sách người dùng</h2>
+      <table>
+        <thead><tr><th>#</th><th>Tên đăng nhập</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Ngày tạo</th><th>Thao tác</th></tr></thead>
+        <tbody id="users-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel" id="panel-histories">
+    <div class="card">
+      <h2>📋 Lịch sử tra cứu gần đây</h2>
+      <table>
+        <thead><tr><th>#</th><th>Người dùng</th><th>Ảnh</th><th>Kết quả</th><th>Thời gian</th></tr></thead>
+        <tbody id="histories-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/header.js"></script>
+<script>
+  const token = localStorage.getItem('token');
+  if (!token || localStorage.getItem('role') !== 'admin') window.location.href = '/';
+
+  async function loadUsers() {
+    const res   = await fetch('/api/admin/users', { headers: { 'Authorization': 'Bearer ' + token } });
+    const users = await res.json();
+    document.getElementById('stat-users').textContent = users.length;
+    const tbody = document.getElementById('users-tbody');
+    tbody.innerHTML = users.map((u, i) => `
+      <tr id="user-row-${u.id}">
+        <td>${i+1}</td><td>${u.username}</td><td>${u.email}</td>
+        <td><span class="badge ${u.role}">${u.role === 'admin' ? '👑 Admin' : '👤 User'}</span></td>
+        <td><span class="badge ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? '✅ Hoạt động' : '🔒 Đã khóa'}</span></td>
+        <td>${new Date(u.created_at).toLocaleDateString('vi-VN')}</td>
+        <td>
+          <button class="btn-sm btn-toggle" onclick="toggleUser(${u.id})">${u.is_active ? 'Khóa' : 'Mở khóa'}</button>
+          <button class="btn-sm btn-delete" onclick="deleteUser(${u.id}, '${u.username}')">Xóa</button>
+        </td>
+      </tr>`).join('');
+  }
+
+  async function loadHistories() {
+    const res  = await fetch('/api/admin/histories', { headers: { 'Authorization': 'Bearer ' + token } });
+    const data = await res.json();
+    document.getElementById('stat-histories').textContent = data.length;
+    document.getElementById('stat-disease').textContent   = data.filter(h => h.has_disease).length;
+    document.getElementById('stat-healthy').textContent   = data.filter(h => !h.has_disease).length;
+    const tbody = document.getElementById('histories-tbody');
+    tbody.innerHTML = data.map((h, i) => `
+      <tr>
+        <td>${i+1}</td><td>${h.username}</td>
+        <td><img src="${h.image_url}" style="width:60px;height:40px;object-fit:cover;border-radius:4px"></td>
+        <td><span class="badge ${h.has_disease ? 'disease' : 'healthy'}">${h.has_disease ? '⚠️ Có bệnh' : '✅ Khỏe mạnh'}</span></td>
+        <td>${new Date(h.created_at).toLocaleString('vi-VN')}</td>
+      </tr>`).join('');
+  }
+
+  async function toggleUser(id) {
+    await fetch(`/api/admin/users/${id}/toggle`, { method: 'PUT', headers: { 'Authorization': 'Bearer ' + token } });
+    loadUsers();
+  }
+  async function deleteUser(id, name) {
+    if (!confirm(`Xóa người dùng "${name}"?`)) return;
+    await fetch(`/api/admin/users/${id}`, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + token } });
+    loadUsers();
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab').forEach((t, i)   => t.classList.toggle('active', ['users','histories'][i] === tab));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('panel-' + tab).classList.add('active');
+  }
+
+  loadUsers(); loadHistories();
+</script>
+</body>
+</html>

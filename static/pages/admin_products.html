@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý sản phẩm — TomatoAI</title>
+  <link rel="stylesheet" href="/static/css/shared.css">
+  <style>
+    .container { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+    .btn-add { padding: 0.6rem 1.2rem; background: var(--green-600); color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 0.9rem; font-weight: 600; font-family: inherit; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .btn-save { width: 100%; padding: 0.85rem; background: var(--green-600); color: white; border: none; border-radius: 10px; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: 0.5rem; font-family: inherit; }
+    .status-select { padding: 0.3rem 0.6rem; background: var(--slate-900); border: 1px solid var(--slate-700); border-radius: 6px; color: var(--slate-200); font-size: 0.8rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <img src="/static/images/logo.png" alt="TomatoAI Logo" class="logo-img">
+    <div class="header-title">
+      <h1>Quản lý cửa hàng</h1>
+      <p>Sản phẩm & Đơn hàng</p>
+    </div>
+  </div>
+  <div class="nav-center"></div>
+  <div class="nav">
+    <a href="/admin-page">⚙️ Quản trị</a>
+    <a href="/home">🏠 Trang chủ</a>
+    <button class="btn-logout" onclick="logout()">Đăng xuất</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('products')">🧴 Sản phẩm</div>
+    <div class="tab"        onclick="switchTab('orders')">📦 Đơn hàng</div>
+  </div>
+
+  <!-- Products -->
+  <div class="panel active" id="panel-products">
+    <div class="page-header">
+      <div class="page-title">🧴 Danh sách sản phẩm</div>
+      <button class="btn-add" onclick="openModal()">+ Thêm sản phẩm</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>#</th><th>Tên sản phẩm</th><th>Giá</th><th>Tồn kho</th><th>Bệnh áp dụng</th><th>Thao tác</th></tr></thead>
+        <tbody id="products-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Orders -->
+  <div class="panel" id="panel-orders">
+    <div class="page-title" style="margin-bottom:1rem">📦 Quản lý đơn hàng</div>
+    <div class="card">
+      <table>
+        <thead><tr><th>#</th><th>Khách hàng</th><th>Tổng tiền</th><th>SĐT</th><th>Địa chỉ</th><th>Ngày đặt</th><th>Trạng thái</th></tr></thead>
+        <tbody id="orders-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal thêm/sửa sản phẩm -->
+<div class="modal" id="modal">
+  <div class="modal-content">
+    <button class="modal-close" onclick="closeModal()">×</button>
+    <div class="modal-title" id="modal-title">Thêm sản phẩm</div>
+    <input type="hidden" id="edit-id">
+    <div class="form-group">
+      <label>Tên sản phẩm *</label>
+      <input type="text" id="f-name" placeholder="VD: Thuốc Mancozeb 80WP">
+    </div>
+    <div class="form-group">
+      <label>Mô tả</label>
+      <textarea id="f-desc" placeholder="Mô tả công dụng, cách sử dụng..."></textarea>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Giá (VNĐ) *</label>
+        <input type="number" id="f-price" placeholder="45000">
+      </div>
+      <div class="form-group">
+        <label>Tồn kho *</label>
+        <input type="number" id="f-stock" placeholder="100">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Đơn vị</label>
+        <input type="text" id="f-unit" placeholder="chai, gói, hộp..." value="chai">
+      </div>
+      <div class="form-group">
+        <label>URL hình ảnh</label>
+        <input type="text" id="f-image" placeholder="https://...">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Bệnh áp dụng (ngăn cách bằng dấu phẩy)</label>
+      <input type="text" id="f-diseases" placeholder="Early Blight, Late Blight, Septoria">
+    </div>
+    <button class="btn-save" onclick="saveProduct()">💾 Lưu sản phẩm</button>
+  </div>
+</div>
+
+<script src="/static/js/header.js"></script>
+<script>
+  const token = localStorage.getItem('token');
+  if (!token || localStorage.getItem('role') !== 'admin') window.location.href = '/login';
+
+  async function loadProducts() {
+    const res  = await fetch('/api/admin/products', { headers: { 'Authorization': 'Bearer ' + token } });
+    const data = await res.json();
+    document.getElementById('products-tbody').innerHTML = data.map((p, i) => `
+      <tr>
+        <td>${i+1}</td>
+        <td>${p.name}</td>
+        <td>${p.price.toLocaleString('vi-VN')}đ/${p.unit}</td>
+        <td>${p.stock}</td>
+        <td style="font-size:0.8rem;color:var(--slate-400)">${p.diseases || 'Tất cả'}</td>
+        <td>
+          <button class="btn-sm btn-edit"   onclick="editProduct(${p.id})">Sửa</button>
+          <button class="btn-sm btn-delete" onclick="deleteProduct(${p.id}, '${p.name}')">Xóa</button>
+        </td>
+      </tr>`).join('');
+  }
+
+  async function loadOrders() {
+    const res    = await fetch('/api/admin/orders', { headers: { 'Authorization': 'Bearer ' + token } });
+    const orders = await res.json();
+    document.getElementById('orders-tbody').innerHTML = orders.map((o, i) => `
+      <tr>
+        <td>#${o.id}</td>
+        <td>${o.username}</td>
+        <td style="color:var(--green-500);font-weight:700">${o.total_amount.toLocaleString('vi-VN')}đ</td>
+        <td>${o.phone}</td>
+        <td style="font-size:0.8rem;color:var(--slate-400);max-width:150px">${o.address}</td>
+        <td style="font-size:0.8rem">${new Date(o.created_at).toLocaleDateString('vi-VN')}</td>
+        <td>
+          <select class="status-select" onchange="updateStatus(${o.id}, this.value)">
+            <option value="pending"   ${o.status==='pending'   ?'selected':''}>Chờ xác nhận</option>
+            <option value="paid"      ${o.status==='paid'      ?'selected':''}>Đã thanh toán</option>
+            <option value="shipping"  ${o.status==='shipping'  ?'selected':''}>Đang giao</option>
+            <option value="done"      ${o.status==='done'      ?'selected':''}>Hoàn thành</option>
+            <option value="cancelled" ${o.status==='cancelled' ?'selected':''}>Đã hủy</option>
+          </select>
+        </td>
+      </tr>`).join('');
+  }
+
+  function openModal() {
+    document.getElementById('edit-id').value = '';
+    document.getElementById('modal-title').textContent = 'Thêm sản phẩm';
+    ['name','desc','price','stock','unit','image','diseases'].forEach(f => {
+      document.getElementById('f-'+f).value = f === 'unit' ? 'chai' : '';
+    });
+    document.getElementById('modal').classList.add('show');
+  }
+
+  async function editProduct(id) {
+    const res = await fetch(`/api/products/${id}`, { headers: { 'Authorization': 'Bearer ' + token } });
+    const p   = await res.json();
+    document.getElementById('edit-id').value  = id;
+    document.getElementById('modal-title').textContent = 'Sửa sản phẩm';
+    document.getElementById('f-name').value   = p.name;
+    document.getElementById('f-desc').value   = p.description;
+    document.getElementById('f-price').value  = p.price;
+    document.getElementById('f-stock').value  = p.stock;
+    document.getElementById('f-unit').value   = p.unit;
+    document.getElementById('f-image').value  = p.image_url;
+    document.getElementById('f-diseases').value = p.diseases;
+    document.getElementById('modal').classList.add('show');
+  }
+
+  async function saveProduct() {
+    const id   = document.getElementById('edit-id').value;
+    const data = {
+      name:        document.getElementById('f-name').value.trim(),
+      description: document.getElementById('f-desc').value.trim(),
+      price:       parseFloat(document.getElementById('f-price').value),
+      stock:       parseInt(document.getElementById('f-stock').value),
+      unit:        document.getElementById('f-unit').value.trim() || 'chai',
+      image_url:   document.getElementById('f-image').value.trim(),
+      diseases:    document.getElementById('f-diseases').value.trim(),
+    };
+    if (!data.name || !data.price || !data.stock) { alert('Vui lòng nhập đầy đủ thông tin!'); return; }
+    const url    = id ? `/api/admin/products/${id}` : '/api/admin/products';
+    const method = id ? 'PUT' : 'POST';
+    const res    = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify(data)
+    });
+    if (res.ok) { closeModal(); loadProducts(); }
+    else { alert('Lỗi lưu sản phẩm!'); }
+  }
+
+  async function deleteProduct(id, name) {
+    if (!confirm(`Xóa sản phẩm "${name}"?`)) return;
+    await fetch(`/api/admin/products/${id}`, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + token } });
+    loadProducts();
+  }
+
+  async function updateStatus(id, status) {
+    await fetch(`/api/admin/orders/${id}/status?status=${status}`, { method: 'PUT', headers: { 'Authorization': 'Bearer ' + token } });
+  }
+
+  function closeModal() { document.getElementById('modal').classList.remove('show'); }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', ['products','orders'][i] === tab));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('panel-'+tab).classList.add('active');
+  }
+
+  loadProducts(); loadOrders();
+</script>
+</body>
+</html>

@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cửa hàng thuốc — TomatoAI</title>
+  <link rel="stylesheet" href="/static/css/shared.css">
+  <style>
+    .container  { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+    .cart-btn   { padding: 0.6rem 1.2rem; background: var(--green-600); color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 0.9rem; text-decoration: none; display: flex; align-items: center; gap: 0.5rem; }
+    .cart-count { background: #ef4444; color: white; border-radius: 50%; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; }
+    .filter-bar { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+    .filter-btn { padding: 0.4rem 0.8rem; border-radius: 20px; border: 1px solid var(--slate-700); background: var(--slate-800); color: var(--slate-400); cursor: pointer; font-size: 0.85rem; transition: all 0.2s; }
+    .filter-btn.active { background: var(--green-600); border-color: var(--green-600); color: white; }
+    .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1.5rem; }
+    .product-card { background: var(--slate-800); border-radius: 12px; overflow: hidden; border: 1px solid var(--slate-700); transition: border-color 0.2s, transform 0.2s; cursor: pointer; }
+    .product-card:hover { border-color: var(--green-500); transform: translateY(-2px); }
+    .product-img { width: 100%; height: 160px; background: var(--slate-900); display: flex; align-items: center; justify-content: center; font-size: 4rem; overflow: hidden; }
+    .product-img img { width: 100%; height: 100%; object-fit: cover; }
+    .product-body { padding: 1rem; }
+    .product-name { font-weight: 700; font-size: 1rem; margin-bottom: 0.5rem; }
+    .product-desc { font-size: 0.8rem; color: var(--slate-500); margin-bottom: 0.75rem; line-height: 1.5; height: 2.4em; overflow: hidden; }
+    .product-diseases { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.75rem; }
+    .disease-tag { padding: 0.2rem 0.5rem; background: #052e16; color: #86efac; border-radius: 20px; font-size: 0.75rem; }
+    .product-footer { display: flex; align-items: center; justify-content: space-between; }
+    .product-price { font-size: 1.1rem; font-weight: 700; color: var(--green-500); }
+    .product-unit  { font-size: 0.75rem; color: var(--slate-500); }
+    .product-stock { font-size: 0.8rem; color: var(--slate-500); margin-bottom: 0.5rem; }
+    .btn-add-cart { padding: 0.5rem 1rem; background: var(--green-600); color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 600; transition: background 0.2s; font-family: inherit; }
+    .btn-add-cart:hover    { background: var(--green-700); }
+    .btn-add-cart:disabled { background: var(--slate-700); cursor: not-allowed; }
+    .toast { position: fixed; bottom: 2rem; right: 2rem; background: var(--green-600); color: white; padding: 0.75rem 1.5rem; border-radius: 10px; font-size: 0.9rem; display: none; z-index: 9999; }
+
+    /* Modal */
+    .modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:500; align-items:center; justify-content:center; }
+    .modal.show { display:flex; }
+    .modal-content { background:var(--slate-800); border-radius:16px; padding:1.5rem; width:90%; max-width:640px; max-height:90vh; overflow-y:auto; border:1px solid var(--slate-700); position:relative; }
+    .modal-close { position:absolute; top:1rem; right:1rem; background:none; border:none; color:var(--slate-400); font-size:1.5rem; cursor:pointer; line-height:1; }
+    .modal-close:hover { color:white; }
+    .modal-img { width:100%; max-height:260px; object-fit:contain; border-radius:10px; background:var(--slate-900); padding:1rem; }
+    .modal-no-img { width:100%; height:200px; background:var(--slate-900); border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:5rem; }
+    .qty-row { display:flex; align-items:center; gap:0.75rem; margin:1rem 0; }
+    .btn-qty { width:34px; height:34px; border:1px solid var(--slate-700); background:var(--slate-900); color:white; border-radius:6px; cursor:pointer; font-size:1.1rem; display:flex; align-items:center; justify-content:center; }
+    .btn-qty:hover { border-color:var(--green-500); }
+    .qty-num { font-size:1.1rem; font-weight:700; min-width:30px; text-align:center; }
+    .btn-add-modal { width:100%; padding:0.85rem; background:var(--green-600); color:white; border:none; border-radius:10px; font-size:1rem; font-weight:700; cursor:pointer; margin-top:0.5rem; font-family:inherit; }
+    .btn-add-modal:hover { background:var(--green-700); }
+    .btn-add-modal:disabled { background:var(--slate-700); cursor:not-allowed; }
+    .modal-divider { border:none; border-top:1px solid var(--slate-700); margin:1.25rem 0; }
+    .modal-section-title { font-size:0.95rem; color:var(--slate-400); margin-bottom:0.75rem; }
+    .modal-desc { font-size:0.9rem; color:var(--slate-300); line-height:1.7; }
+    .modal-tags { display:flex; flex-wrap:wrap; gap:0.5rem; }
+    .modal-tag { padding:0.3rem 0.8rem; background:#052e16; color:#86efac; border-radius:20px; font-size:0.85rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <img src="/static/images/logo.png" alt="TomatoAI Logo" class="logo-img">
+    <div class="header-title">
+      <h1>Hệ thống nhận diện bệnh lá cà chua</h1>
+      <p>Thuốc chính hãng, giao hàng tận nơi</p>
+    </div>
+  </div>
+  <div class="nav-center">
+    <a href="/home">🏠 Trang chủ</a>
+    <div class="dropdown">
+      <a class="dropdown-toggle">🧴 Thuốc ▾</a>
+      <div class="dropdown-menu">
+        <div class="dropdown-menu-inner">
+          <a href="/shop">🛒 Tất cả sản phẩm</a>
+          <a href="/shop?disease=Early Blight">🍃 Thuốc trị đốm sớm</a>
+          <a href="/shop?disease=Late Blight">🍃 Thuốc trị mốc sương</a>
+          <a href="/shop?disease=Leaf Mold">🍃 Thuốc trị mốc lá</a>
+          <a href="/shop?disease=Septoria">🍃 Thuốc trị Septoria</a>
+          <a href="/shop?disease=Spider Mites">🍃 Thuốc trị nhện đỏ</a>
+          <a href="/shop?disease=Mosaic Virus">🍃 Thuốc trị virus khảm</a>
+          <a href="/shop?disease=Leaf Miner">🍃 Thuốc trị sâu vẽ bùa</a>
+          <a href="/orders-page">📦 Đơn hàng của tôi</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="nav">
+    <a href="/cart">🛒 Giỏ hàng</a>
+    <a href="/history-page">📋 Lịch sử</a>
+    <a href="/admin-page" id="nav-admin" style="display:none">⚙️ Quản trị</a>
+    <span>👤 <span id="nav-username"></span></span>
+    <button class="btn-logout" onclick="logout()">Đăng xuất</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="page-header">
+    <div class="page-title">🛒 Cửa hàng thuốc</div>
+    <a href="/cart" class="cart-btn">🛒 Giỏ hàng <span class="cart-count" id="cart-count">0</span></a>
+  </div>
+  <div class="filter-bar">
+    <button class="filter-btn active" onclick="filterDisease(event,'')">Tất cả</button>
+    <button class="filter-btn" onclick="filterDisease(event,'Early Blight')">Đốm sớm</button>
+    <button class="filter-btn" onclick="filterDisease(event,'Late Blight')">Mốc sương</button>
+    <button class="filter-btn" onclick="filterDisease(event,'Leaf Mold')">Mốc lá</button>
+    <button class="filter-btn" onclick="filterDisease(event,'Septoria')">Septoria</button>
+    <button class="filter-btn" onclick="filterDisease(event,'Spider Mites')">Nhện đỏ</button>
+    <button class="filter-btn" onclick="filterDisease(event,'Mosaic Virus')">Virus khảm</button>
+    <button class="filter-btn" onclick="filterDisease(event,'Leaf Miner')">Sâu vẽ bùa</button>
+  </div>
+  <div class="product-grid" id="product-grid">
+    <div class="empty"><span class="icon">⏳</span><p>Đang tải sản phẩm...</p></div>
+  </div>
+</div>
+
+<!-- Modal chi tiết sản phẩm -->
+<div class="modal" id="product-modal">
+  <div class="modal-content">
+    <button class="modal-close" onclick="closeModal()">×</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast">✅ Đã thêm vào giỏ hàng!</div>
+
+<script src="/static/js/header.js"></script>
+<script>
+  const token = localStorage.getItem('token');
+  if (!token) window.location.href = '/login';
+  updateCartCount();
+
+  // ── Load sản phẩm ──
+  async function loadProducts(disease = '') {
+    const url = disease ? `/api/products?disease=${encodeURIComponent(disease)}` : '/api/products';
+    try {
+      const res  = await fetch(url, { headers: { 'Authorization': 'Bearer ' + token } });
+      renderProducts(await res.json());
+    } catch { document.getElementById('product-grid').innerHTML = '<div class="empty"><span class="icon">❌</span><p>Lỗi tải sản phẩm</p></div>'; }
+  }
+
+  // ── Render sản phẩm ──
+  function renderProducts(products) {
+    const grid = document.getElementById('product-grid');
+    if (!products.length) {
+      grid.innerHTML = '<div class="empty"><span class="icon">📭</span><p>Không có sản phẩm nào</p></div>';
+      return;
+    }
+    grid.innerHTML = products.map(p => `
+      <div class="product-card" onclick="showDetail(${p.id})">
+        <div class="product-img">
+          ${p.image_url ? `<img src="${p.image_url}" alt="${p.name}" onerror="this.parentElement.innerHTML='🧴'">` : '🧴'}
+        </div>
+        <div class="product-body">
+          <div class="product-name">${p.name}</div>
+          <div class="product-desc">${p.description}</div>
+          <div class="product-diseases">
+            ${p.diseases.split(',').filter(d=>d.trim()).map(d=>`<span class="disease-tag">${d.trim()}</span>`).join('')}
+          </div>
+          <div class="product-stock">Còn lại: ${p.stock} ${p.unit}</div>
+          <div class="product-footer">
+            <div>
+              <div class="product-price">${p.price.toLocaleString('vi-VN')}đ</div>
+              <div class="product-unit">/${p.unit}</div>
+            </div>
+            <button class="btn-add-cart" ${p.stock===0?'disabled':''} onclick="event.stopPropagation(); addToCart(${p.id},'${p.name.replace(/'/g,"\\'")}',${p.price},'${p.unit}')">
+              ${p.stock===0?'Hết hàng':'🛒 Thêm'}
+            </button>
+          </div>
+        </div>
+      </div>`).join('');
+  }
+
+  // ── Filter ──
+  function filterDisease(e, disease) {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    loadProducts(disease);
+  }
+
+  // ── Thêm giỏ hàng ──
+  function addToCart(id, name, price, unit, qty = 1) {
+    let cart = JSON.parse(localStorage.getItem('cart') || '[]');
+    const ex = cart.find(i => i.id === id);
+    if (ex) ex.quantity += qty;
+    else cart.push({ id, name, price, unit, quantity: qty });
+    localStorage.setItem('cart', JSON.stringify(cart));
+    updateCartCount();
+    showToast();
+  }
+
+  function updateCartCount() {
+    const cart = JSON.parse(localStorage.getItem('cart') || '[]');
+    const el = document.getElementById('cart-count');
+    if (el) el.textContent = cart.reduce((s,i) => s + i.quantity, 0);
+  }
+
+  function showToast() {
+    const t = document.getElementById('toast');
+    t.style.display = 'block';
+    setTimeout(() => t.style.display = 'none', 2000);
+  }
+
+  // ── Modal chi tiết ──
+  let currentProduct = null;
+
+  async function showDetail(id) {
+    try {
+      const res = await fetch(`/api/products/${id}`, { headers: { 'Authorization': 'Bearer ' + token } });
+      currentProduct = await res.json();
+      const p = currentProduct;
+
+      document.getElementById('modal-body').innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;margin-bottom:0">
+          <div>
+            ${p.image_url
+              ? `<img class="modal-img" src="${p.image_url}" alt="${p.name}" onerror="this.outerHTML='<div class=\\'modal-no-img\\'>🧴</div>'">`
+              : '<div class="modal-no-img">🧴</div>'}
+          </div>
+          <div>
+            <h2 style="font-size:1.2rem;margin-bottom:0.75rem">${p.name}</h2>
+            <div style="font-size:1.6rem;font-weight:700;color:#22c55e">
+              ${p.price.toLocaleString('vi-VN')}đ
+              <span style="font-size:0.85rem;color:#64748b;font-weight:400">/${p.unit}</span>
+            </div>
+            <div style="font-size:0.85rem;color:#64748b;margin:0.5rem 0 1rem">
+              Còn lại: <b style="color:#e2e8f0">${p.stock} ${p.unit}</b>
+            </div>
+            <div class="qty-row">
+              <button class="btn-qty" onclick="changeQty(-1)">−</button>
+              <span class="qty-num" id="modal-qty">1</span>
+              <button class="btn-qty" onclick="changeQty(1)">+</button>
+              <span style="font-size:0.85rem;color:#64748b">x ${p.price.toLocaleString('vi-VN')}đ</span>
+            </div>
+            <button class="btn-add-modal" id="btn-add-modal" ${p.stock===0?'disabled':''}
+              onclick="addFromModal()">
+              ${p.stock===0?'Hết hàng':'🛒 Thêm vào giỏ hàng'}
+            </button>
+          </div>
+        </div>
+        <hr class="modal-divider">
+        <p class="modal-section-title">📋 Mô tả sản phẩm</p>
+        <p class="modal-desc">${p.description}</p>
+        <hr class="modal-divider">
+        <p class="modal-section-title">🍃 Bệnh áp dụng</p>
+        <div class="modal-tags">
+          ${p.diseases.split(',').filter(d=>d.trim()).map(d=>`<span class="modal-tag">${d.trim()}</span>`).join('')}
+        </div>`;
+
+      document.getElementById('product-modal').classList.add('show');
+    } catch(err) { alert('Lỗi tải sản phẩm!'); }
+  }
+
+  function changeQty(delta) {
+    const el  = document.getElementById('modal-qty');
+    const val = parseInt(el.textContent) + delta;
+    if (val >= 1 && val <= (currentProduct?.stock || 99)) el.textContent = val;
+  }
+
+  function addFromModal() {
+    if (!currentProduct) return;
+    const qty = parseInt(document.getElementById('modal-qty').textContent);
+    addToCart(currentProduct.id, currentProduct.name, currentProduct.price, currentProduct.unit, qty);
+    closeModal();
+  }
+
+  function closeModal() {
+    document.getElementById('product-modal').classList.remove('show');
+    currentProduct = null;
+  }
+
+  document.getElementById('product-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+  });
+
+  // ── Auto filter theo URL ──
+  const urlDisease = new URLSearchParams(location.search).get('disease') || '';
+  if (urlDisease) {
+    document.querySelectorAll('.filter-btn').forEach(b => {
+      b.classList.remove('active');
+      if (b.getAttribute('onclick')?.includes(`'${urlDisease}'`)) b.classList.add('active');
+    });
+  }
+  loadProducts(urlDisease);
+</script>
+</body>
+</html>

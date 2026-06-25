@@ -1,0 +1,11 @@
+.env
+.idea/
+__pycache__/
+*.pyc
+Tomato leaf diseases dataset/
+cnn_dataset/
+augmented_demo/
+runs/
+yolo26s.pt
+static/results/
+backend/vnpay_config.py
