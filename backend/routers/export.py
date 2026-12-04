@@ -216,7 +216,8 @@ async def export_cnn_pdf(
         styles = get_styles(font_name)
         story = []
 
-        build_common_header(story, styles, current_user, history, "CNN (EfficientNet-B0)")
+        selected_model = detections[0].get("model_label", "EfficientNet-B0") if detections else "EfficientNet-B0"
+        build_common_header(story, styles, current_user, history, f"CNN ({selected_model})")
 
         img_path = history.image_url.lstrip('/')
         try:

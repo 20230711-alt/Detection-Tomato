@@ -36,6 +36,11 @@
         transition: all 0.2s;
         font-family: inherit;
     }
+    .cnn-model-picker { margin: -0.35rem 0 1rem; padding: 0.75rem; border: 1px solid var(--slate-700); border-radius: 10px; background: var(--slate-900); }
+    .cnn-model-picker label { display: block; margin-bottom: 0.4rem; color: var(--slate-300); font-size: 0.82rem; font-weight: 600; }
+    .cnn-model-picker select { width: 100%; padding: 0.65rem 0.75rem; border: 1px solid var(--slate-700); border-radius: 8px; background: var(--slate-800); color: white; font: inherit; }
+    .cnn-model-status { margin-top: 0.45rem; color: var(--slate-400); font-size: 0.76rem; line-height: 1.4; }
+    .cnn-model-status.error { color: #fbbf24; }
     .model-btn.active {
         background: var(--green-600);
         color: white;
@@ -277,6 +282,16 @@
       </button>
     </div>
 
+    <div id="cnn-model-picker" class="cnn-model-picker" style="display:none">
+      <label for="cnn-model-select">CNN model</label>
+      <select id="cnn-model-select" onchange="setCNNModel(this.value)">
+        <option value="efficientnet_b0">EfficientNet-B0</option>
+        <option value="efficientnetv2_b0">EfficientNetV2-B0</option>
+        <option value="efficientformer_l1">EfficientFormer-L1</option>
+      </select>
+      <div id="cnn-model-status" class="cnn-model-status" aria-live="polite"></div>
+    </div>
+
     <div class="upload-tabs">
       <button class="tab-btn active" onclick="switchInputTab('upload')">📁 Tải ảnh</button>
       <button class="tab-btn" onclick="switchInputTab('camera')">📷 Camera</button>
@@ -390,6 +405,9 @@
   const fileInput = document.getElementById('file-input');
   let capturedBlob = null, currentHistoryId = null, currentCNNHistoryId = null, currentDiseases = [], stream = null;
   let currentModel = 'yolo';
+  let currentCNNModel = 'efficientnet_b0';
+  let cnnModelStatus = {};
+  let predictionRequestId = 0;
 
   // ── Auth guard ──
   if (!token) {
@@ -404,6 +422,7 @@
     fileInput.addEventListener('change', e => {
       const file = e.target.files[0];
       if (!file) return;
+      invalidatePendingPrediction();
       capturedBlob = null;
       const previewImg = document.getElementById('preview-img');
       previewImg.src = URL.createObjectURL(file);
@@ -421,10 +440,18 @@
   });
 
   // ── Set Model ──
+  function invalidatePendingPrediction() {
+    predictionRequestId += 1;
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('btn-predict').disabled = false;
+  }
+
   function setModel(model) {
+    invalidatePendingPrediction();
     currentModel = model;
     document.getElementById('btn-yolo').classList.toggle('active', model === 'yolo');
     document.getElementById('btn-cnn').classList.toggle('active', model === 'cnn');
+    document.getElementById('cnn-model-picker').style.display = model === 'cnn' ? 'block' : 'none';
 
     document.getElementById('result-section').style.display = 'none';
     document.getElementById('empty-state').style.display = 'block';
@@ -437,6 +464,45 @@
 
     showToast(`Đã chuyển sang ${model === 'yolo' ? 'YOLO Detection' : 'CNN Classification'}`, 'success');
   }
+
+  function setCNNModel(modelName) {
+    invalidatePendingPrediction();
+    currentCNNModel = modelName;
+    document.getElementById('result-section').style.display = 'none';
+    document.getElementById('empty-state').style.display = 'block';
+    document.getElementById('btn-pdf-cnn').style.display = 'none';
+    updateCNNModelStatus();
+  }
+
+  async function loadCNNModelStatus() {
+    try {
+      const response = await fetch('/cnn-status');
+      if (!response.ok) throw new Error('Unable to load model status.');
+      const data = await response.json();
+      cnnModelStatus = data.models || {};
+      updateCNNModelStatus();
+    } catch (error) {
+      const status = document.getElementById('cnn-model-status');
+      status.textContent = error.message;
+      status.classList.add('error');
+    }
+  }
+
+  function updateCNNModelStatus() {
+    const status = document.getElementById('cnn-model-status');
+    if (!status) return;
+    const modelInfo = cnnModelStatus[currentCNNModel];
+    status.classList.toggle('error', !!modelInfo && !modelInfo.available);
+    status.textContent = !modelInfo
+      ? 'Checking checkpoint...'
+      : modelInfo.available
+        ? 'Checkpoint file found.'
+        : modelInfo.reason === "PyTorch dependency 'timm' is not installed"
+          ? "Install the PyTorch model dependency 'timm' to load this checkpoint."
+          : `Checkpoint missing. Put trained weights at ${modelInfo.expected_path}.`;
+  }
+
+  loadCNNModelStatus();
 
   function showToast(message, type = 'success') {
     const toast = document.createElement('div');
@@ -489,6 +555,7 @@
     canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0);
     canvas.toBlob(blob => {
+      invalidatePendingPrediction();
       capturedBlob = blob;
       const previewImg = document.getElementById('preview-img');
       previewImg.src = URL.createObjectURL(blob);
@@ -517,6 +584,9 @@
   async function predict() {
     const file = capturedBlob || fileInput.files[0];
     if (!file) return;
+    const requestId = ++predictionRequestId;
+    const requestedMode = currentModel;
+    const requestedCNNModel = currentCNNModel;
     if (!token) {
       document.getElementById('login-overlay').classList.add('show');
       return;
@@ -531,8 +601,8 @@
 
     const formData = new FormData();
     formData.append('file', file);
-
-    const endpoint = currentModel === 'yolo' ? '/predict' : '/predict-cnn';
+    if (requestedMode === 'cnn') formData.append('model_name', requestedCNNModel);
+    const endpoint = requestedMode === 'yolo' ? '/predict' : '/predict-cnn';
 
     try {
       const res = await fetch(endpoint, {
@@ -540,26 +610,31 @@
         headers: { 'Authorization': 'Bearer ' + token },
         body: formData
       });
-
       if (res.status === 401) {
         localStorage.clear();
         window.location.href = '/login';
         return;
       }
-
       const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Prediction failed.');
+      if (requestId !== predictionRequestId) return;
 
-      if (currentModel === 'yolo') {
+      if (requestedMode === 'yolo') {
         displayYOLOResult(data);
       } else {
+        if (data.model_name !== requestedCNNModel || data.result?.model_name !== requestedCNNModel) {
+          throw new Error(`Backend returned ${data.model_name || 'no model name'} for ${requestedCNNModel}. Restart the updated backend.`);
+        }
         displayCNNResult(data, file);
       }
-
     } catch (err) {
-      alert('Lỗi kết nối server: ' + err.message);
+      if (requestId !== predictionRequestId) return;
+      alert('Prediction error: ' + err.message);
     } finally {
-      document.getElementById('loading').style.display = 'none';
-      document.getElementById('btn-predict').disabled = false;
+      if (requestId === predictionRequestId) {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('btn-predict').disabled = false;
+      }
     }
   }
 
@@ -644,8 +719,8 @@
         <div class="label">Bệnh phát hiện</div>
       </div>
       <div class="summary-item">
-        <div class="num">CNN</div>
-        <div class="label">Model</div>
+        <div class="num" style="font-size: 1rem;">${result.inference_time_ms ?? "-"}${result.inference_time_ms != null ? " ms" : ""}</div>
+        <div class="label">Inference time</div>
       </div>
     `;
 
@@ -654,7 +729,7 @@
         <div style="flex: 1">
           <div class="name">
             🧠 Kết quả phân tích CNN
-            <span class="source-badge source-cnn">EfficientNet</span>
+            <span class="source-badge source-cnn">${data.model_label || currentCNNModel}</span>
           </div>
           <div class="name-vi" style="font-size: 1.2rem; font-weight: 700; margin: 0.5rem 0">
             ${result.class_vi}
@@ -669,12 +744,13 @@
       </div>
     `;
 
-    if (result.top_3 && result.top_3.length > 0) {
+    const rankedPredictions = result.top_5 || result.top_3 || [];
+    if (rankedPredictions.length > 0) {
       html += `
         <div class="det-card" style="border-left-color: #f59e0b">
           <div style="flex: 1">
-            <div class="name">📊 Top 3 dự đoán</div>
-            ${result.top_3.map((p, i) => `
+            <div class="name">Top 5 predictions</div>
+            ${rankedPredictions.map((p, i) => `
               <div style="margin: 0.5rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--slate-700)">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                   <div>

@@ -1,11 +1,35 @@
-.env
-.idea/
+
+# Python
 __pycache__/
-*.pyc
-Tomato leaf diseases dataset/
+*.py[cod]
+*.log
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+.env.*
+
+# IDE
+.idea/
+.vscode/
+
+# Dataset
 cnn_dataset/
-augmented_demo/
+yolo_aug_data/
+
+# Training results
 runs/
-yolo26s.pt
-static/results/
-backend/vnpay_config.py
+
+# Model weights
+*.pt
+*.pth
+*.h5
+*.keras
+
+# Cache
+*.cache
+.DS_Store

@@ -4,8 +4,12 @@ import uuid
 import os
 import cv2
 import json
+import time
+import logging
+import importlib.util
 import numpy as np
-from fastapi import APIRouter, File, UploadFile, Depends, HTTPException
+from pathlib import Path
+from fastapi import APIRouter, File, UploadFile, Depends, HTTPException, Form
 from sqlalchemy.orm import Session
 from PIL import Image
 from ultralytics import YOLO
@@ -14,29 +18,54 @@ from .. import models, auth
 from ..cnn_model_tf import TomatoCNNClassifier
 from ..database import get_db
 
-# Tạo router - QUAN TRỌNG NHẤT
 router = APIRouter(tags=["Prediction"])
+logger = logging.getLogger(__name__)
 
-# Khởi tạo model
 MODEL_PATH = "runs/detect/runs/tomato_yolo26s/weights/best.pt"
 yolo_model = YOLO(MODEL_PATH)
 
-# Khởi tạo CNN
-CNN_MODEL_PATH = "backend/best_model_fixed.keras"
-CLASS_NAMES_PATH = "backend/class_names.json"
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+CLASS_NAMES_PATH = BACKEND_DIR / "class_names.json"
+CNN_MODELS = {
+    "efficientnet_b0": {"label": "EfficientNet-B0", "path": BACKEND_DIR / "best_model_fixed.keras", "framework": "tensorflow"},
+    "efficientnetv2_b0": {"label": "EfficientNetV2-B0", "path": BACKEND_DIR / "efficientnetv2_b0.pth", "framework": "pytorch"},
+    "efficientformer_l1": {"label": "EfficientFormer-L1", "path": BACKEND_DIR / "efficientformer_l1.pth", "framework": "pytorch"},
+}
+cnn_classifiers = {}
 
-cnn_classifier = None
-if os.path.exists(CNN_MODEL_PATH):
-    try:
-        cnn_classifier = TomatoCNNClassifier(
-            model_path=CNN_MODEL_PATH,
-            class_names_path=CLASS_NAMES_PATH
-        )
-        print("✅ CNN classifier ready")
-    except Exception as e:
-        print(f"⚠️ CNN not available: {e}")
-else:
-    print(f"⚠️ CNN model not found at {CNN_MODEL_PATH}")
+
+def get_cnn_classifier(model_name):
+    config = CNN_MODELS[model_name]
+    if not config["path"].is_file():
+        return None
+    if model_name not in cnn_classifiers:
+        try:
+            if config["framework"] == "pytorch":
+                from ..cnn_model_torch import TomatoTorchCNNClassifier
+                cnn_classifiers[model_name] = TomatoTorchCNNClassifier(
+                    model_path=str(config["path"]), model_name=model_name
+                )
+            else:
+                cnn_classifiers[model_name] = TomatoCNNClassifier(
+                    model_path=str(config["path"]),
+                    class_names_path=str(CLASS_NAMES_PATH),
+                    model_name=model_name,
+                )
+            logger.info(
+                "CNN checkpoint loaded: requested=%s architecture=%s path=%s parameters=%s",
+                model_name,
+                cnn_classifiers[model_name].architecture_name,
+                cnn_classifiers[model_name].checkpoint_path,
+                cnn_classifiers[model_name].parameter_count,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Could not load {config['label']}: {exc}") from exc
+    else:
+        logger.info("CNN model cache hit: requested=%s", model_name)
+    classifier = cnn_classifiers[model_name]
+    if classifier.model is None:
+        raise HTTPException(status_code=503, detail=f"Checkpoint for {config['label']} is invalid or could not be loaded.")
+    return classifier
 
 DISEASE_INFO = {
     "Early Blight": {"vi": "Bệnh đốm sớm", "advice": "Phun Mancozeb hoặc Chlorothalonil. Cắt bỏ lá bệnh ngay.",
@@ -65,34 +94,77 @@ os.makedirs("static/results", exist_ok=True)
 
 @router.get("/cnn-status")
 async def cnn_status():
-    """Kiểm tra trạng thái CNN model"""
+    """Return availability and expected checkpoint path for each CNN architecture."""
     return {
-        "available": cnn_classifier is not None and cnn_classifier.model is not None,
-        "model_path": CNN_MODEL_PATH if os.path.exists(CNN_MODEL_PATH) else None
+        "models": {
+            name: {
+                "label": config["label"],
+                "available": config["path"].is_file()
+                and (config["framework"] != "pytorch" or importlib.util.find_spec("timm") is not None),
+                "checkpoint_found": config["path"].is_file(),
+                "reason": (
+                    "Checkpoint file not found"
+                    if not config["path"].is_file()
+                    else "PyTorch dependency 'timm' is not installed"
+                    if config["framework"] == "pytorch" and importlib.util.find_spec("timm") is None
+                    else None
+                ),
+                "model_path": str(config["path"].relative_to(BACKEND_DIR.parent)) if config["path"].is_file() else None,
+                "expected_path": str(config["path"].relative_to(BACKEND_DIR.parent)),
+            }
+            for name, config in CNN_MODELS.items()
+        },
+        "available": CNN_MODELS["efficientnet_b0"]["path"].is_file(),
     }
 
 
 @router.post("/predict-cnn")
 async def predict_cnn_only(
         file: UploadFile = File(...),
+        model_name: str = Form("efficientnet_b0"),
         db: Session = Depends(get_db),
         current_user: models.User = Depends(auth.get_current_user)
 ):
-    """API riêng cho CNN classification"""
-    if cnn_classifier is None or cnn_classifier.model is None:
-        raise HTTPException(status_code=503, detail="CNN model not available")
+    """Classify an image with the explicitly selected CNN checkpoint."""
+    if model_name not in CNN_MODELS:
+        raise HTTPException(status_code=400, detail=f"Invalid model_name. Choose one of: {', '.join(CNN_MODELS)}")
+    logger.info("CNN prediction requested: model_name=%s", model_name)
+    cnn_classifier = get_cnn_classifier(model_name)
+    if cnn_classifier is None:
+        expected = CNN_MODELS[model_name]["path"].relative_to(BACKEND_DIR.parent)
+        raise HTTPException(status_code=503, detail=f"Missing checkpoint for {CNN_MODELS[model_name]['label']}: {expected}")
 
     contents = await file.read()
-    img = Image.open(io.BytesIO(contents)).convert("RGB")
+    try:
+        img = Image.open(io.BytesIO(contents)).convert("RGB")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image.") from exc
 
+    started_at = time.perf_counter()
     result = cnn_classifier.predict(img)
+    processing_time_ms = round((time.perf_counter() - started_at) * 1000, 2)
+    result["processing_time_ms"] = processing_time_ms
+    result["model_name"] = model_name
+    result["model_label"] = CNN_MODELS[model_name]["label"]
+    result["architecture_name"] = cnn_classifier.architecture_name
+    result["checkpoint_path"] = str(cnn_classifier.checkpoint_path)
+    result["parameter_count"] = cnn_classifier.parameter_count
+    logger.info(
+        "CNN prediction complete: requested=%s architecture=%s checkpoint=%s input_shape=%s parameters=%d inference_ms=%.2f total_ms=%.2f top5=%s",
+        model_name,
+        cnn_classifier.architecture_name,
+        cnn_classifier.checkpoint_path,
+        result.get("input_tensor_shape"),
+        cnn_classifier.parameter_count,
+        result.get("inference_time_ms", 0),
+        processing_time_ms,
+        json.dumps(result.get("top_5", []), ensure_ascii=False),
+    )
 
-    # Lưu ảnh
     filename = f"cnn_{uuid.uuid4().hex}.jpg"
     save_path = f"static/results/{filename}"
     img.save(save_path)
 
-    # Lưu history
     history = models.History(
         user_id=current_user.id,
         image_url=f"/static/results/{filename}",
@@ -106,9 +178,11 @@ async def predict_cnn_only(
     return {
         "success": True,
         "model": "cnn",
+        "model_name": model_name,
+        "model_label": CNN_MODELS[model_name]["label"],
         "result": result,
         "history_id": history.id,
-        "message": "Kết quả từ CNN (EfficientNet)"
+        "message": f"CNN result ({CNN_MODELS[model_name]['label']})"
     }
 
 
@@ -165,5 +239,5 @@ async def predict(
         "total": len(detections),
         "has_disease": has_disease,
         "history_id": history.id,
-        "cnn_enabled": cnn_classifier is not None and cnn_classifier.model is not None
+        "cnn_enabled": CNN_MODELS["efficientnet_b0"]["path"].is_file()
     }
