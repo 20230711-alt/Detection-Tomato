@@ -43,23 +43,35 @@ Các mô hình CNN được huấn luyện trên cùng bộ dữ liệu và cùn
 ## 4. Cấu trúc dự án
 
 ```text
+## 4. Cấu trúc dự án
+
+```text
 Detection-Tomato/
 │
-├── backend/                    # Xử lý và dự đoán bằng mô hình
+├── .idea/                       # Cấu hình dự án IDE
+├── .venv/                       # Môi trường ảo Python
 │
-├── static/                     # Tài nguyên giao diện
+├── backend/                     # Backend xử lý và dự đoán
+├── cnn_dataset/                 # Bộ dữ liệu huấn luyện CNN
+├── runs/                        # Kết quả huấn luyện và đánh giá
+├── static/                      # Tài nguyên giao diện
+├── yolo_aug_data/               # Dữ liệu YOLO sau tăng cường
 │
-├── requirements-cnn-torch.txt  # Thư viện Python
-│
-├── run.py                      # Chương trình khởi chạy
-│
-├── train_efficientnet_again.py # Huấn luyện mô hình CNN
-│
-├── train_yolo_again.py         # Huấn luyện mô hình YOLO
-│
-├── .gitignore
-│
-└── README.md
+├── .env                         # Các biến môi trường
+├── .gitignore                   # Cấu hình loại trừ Git
+├── requirements-cnn-torch.txt   # Danh sách thư viện Python
+├── run.py                       # File khởi chạy hệ thống
+├── train_efficientnet_again.py  # Script huấn luyện CNN
+├── train_yolo_again.py          # Script huấn luyện YOLO
+└── yolo26s.pt                   # Trọng số mô hình YOLO
+```
+
+**Chức năng các thư mục chính:**
+- `backend/`: Chứa các thành phần backend phục vụ xử lý ảnh và dự đoán.
+- `cnn_dataset/`: Lưu trữ dữ liệu ảnh phục vụ huấn luyện và đánh giá mô hình CNN.
+- `runs/`: Lưu kết quả, thông tin và các tệp sinh ra trong quá trình thực nghiệm.
+- `static/`: Chứa tài nguyên phục vụ giao diện hệ thống.
+- `yolo_aug_data/`: Chứa dữ liệu YOLO đã qua xử lý và tăng cường dữ liệu.
 ```
 
 ## 5. Kết quả thực nghiệm
